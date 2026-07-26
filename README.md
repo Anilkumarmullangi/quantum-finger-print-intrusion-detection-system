@@ -44,7 +44,6 @@ The system continuously monitors multiple communication channels, identifies ano
 
 ---
 
-tor.png) |
 
 ---
 # 🛠️ Technology Stack
@@ -235,56 +234,6 @@ Available actions include:
 
 ---
 
-# 🔄 System Workflow
-
-```text
-User
-
-↓
-
-Customer Portal
-
-↓
-
-Backend API
-
-↓
-
-Machine Learning Engine
-
-↓
-
-Isolation Forest
-
-↓
-
-Quantum BB84 Detection
-
-↓
-
-Threat Analysis
-
-↓
-
-Security Dashboard
-
-↓
-
-Response Engine
-
-↓
-
-Quantum Honeypot
-
-↓
-
-Incident Logging
-
-↓
-
-Automatic Attacker Blocking
-```
-
 ---
 
 # 🤖 Machine Learning Detection
@@ -351,58 +300,6 @@ firebase-service-account.json
 
 ---
 
-# 📸 Project Modules
-
-The project consists of four major components.
-
-### 🛡 Defender Dashboard
-
-Provides real-time visualization of:
-
-- Active Channels
-- Threat Levels
-- Security Incidents
-- Live Monitoring
-- Attack Analytics
-
----
-
-### 👥 Customer Portal
-
-Allows customers to:
-
-- Login securely
-- Monitor purchased channels
-- Track security status
-- Access personalized dashboards
-
----
-
-### 🔴 Attacker Console
-
-Simulates cyber attacks for testing and demonstration purposes.
-
-Supports:
-
-- Multiple attack simulations
-- Attack lifecycle visualization
-- Honeypot interaction
-- Automatic blocking demonstration
-
----
-
-### ⚙ Backend Engine
-
-Handles:
-
-- API Services
-- Machine Learning
-- Quantum Detection
-- Firebase Integration
-- Incident Management
-- WebSocket Communication
-
----
 ---
 
 # 🚀 Future Enhancements
