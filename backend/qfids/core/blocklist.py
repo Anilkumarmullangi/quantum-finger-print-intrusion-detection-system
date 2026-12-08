@@ -1,16 +1,19 @@
-"""
-Blocklist — in-process IP blocklist that is actually enforced.
-
-This is wired as a FastAPI middleware so that any subsequent request
-from a blocked IP gets a 403, exactly as a real iptables rule would
-do at the OS level. In a production deployment the same `add()` /
-`remove()` methods would shell out to `iptables -A INPUT -s ... -j DROP`
-or call a cloud-firewall API; the prototype keeps this in-process so
-it runs without root privileges.
-"""
+"""Application block entries for controlled test identities."""
 from __future__ import annotations
 
+import ipaddress
 import time
+
+TEST_RANGES = tuple(ipaddress.ip_network(n) for n in
+                    ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24"))
+
+
+def controlled_address(value):
+    try:
+        return any(ipaddress.ip_address(value) in net for net in TEST_RANGES)
+    except ValueError:
+        return False
+
 import threading
 from dataclasses import dataclass
 
@@ -48,7 +51,7 @@ class Blocklist:
             return ip in self._entries
 
     def add(self, ip: str, reason: str, incident_id: str | None = None):
-        if ip in self._allowlist:
+        if not controlled_address(ip):
             return
         with self._lock:
             self._entries[ip] = BlockEntry(

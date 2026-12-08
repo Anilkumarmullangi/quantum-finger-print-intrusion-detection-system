@@ -104,6 +104,97 @@ async def enforce_blocklist(request: Request, call_next):
     return await call_next(request)
 
 
+from qfids.core import operator_access as ops
+from qfids.core.blocklist import controlled_address
+from typing import Literal
+
+
+class OperatorLogin(BaseModel):
+    key: str = Field(min_length=1, max_length=512)
+
+
+@app.post("/api/operator/login")
+async def operator_login(body: OperatorLogin):
+    token = ops.login(body.key)
+    if not token:
+        raise HTTPException(401, "Set a backend QFIDS_OPERATOR_KEY of at least 24 characters and enter that key.")
+    reply = JSONResponse({"ok": True})
+    reply.set_cookie("qfids_operator", token, httponly=True, samesite="strict", max_age=3600)
+    return reply
+
+
+@app.middleware("http")
+async def operator_guard(request: Request, call_next):
+    path = request.url.path.rstrip("/")
+    protected = path.startswith(("/api/", "/honeypot/")) and not path.startswith("/api/portal/")
+    if protected:
+        if not ops.local_origin(request.headers.get("origin")) or request.headers.get("sec-fetch-site") == "cross-site":
+            return JSONResponse({"detail":"Use the local operator console."}, status_code=403)
+        if path != "/api/operator/login" and not ops.authorized(request.cookies):
+            return JSONResponse({"detail":"Operator sign-in required."}, status_code=401)
+    reply = await call_next(request)
+    if protected and request.method == "POST" and path != "/api/operator/login":
+        ops.record(request.method, path, reply.status_code)
+    return reply
+
+
+@app.get("/api/operator/session")
+async def operator_session():
+    return {"role":"operator"}
+
+
+@app.post("/api/operator/logout")
+async def operator_logout(request: Request):
+    ops.sessions.pop(request.cookies.get("qfids_operator"), None)
+    reply = JSONResponse({"ok":True})
+    reply.delete_cookie("qfids_operator")
+    return reply
+
+
+@app.get("/api/operator/audit")
+async def operator_audit():
+    return list(ops.audit)
+
+
+class IncidentAction(BaseModel):
+    action: Literal["investigate", "terminate", "divert", "block", "alert"]
+
+
+@app.post("/api/incidents/{incident_id}/action")
+async def incident_action(incident_id: str, body: IncidentAction):
+    inc = next((i for i in manager.incidents if i.incident_id == incident_id), None)
+    if inc is None:
+        raise HTTPException(404, "Unknown incident.")
+    ch = manager.channels[inc.channel_id]
+    action = body.action
+    if action == "investigate":
+        inc.investigated_at = inc.investigated_at or time.time()
+    elif action == "terminate":
+        if any(i.channel_id == ch.channel_id and i.closed_at is None for i in manager.incidents):
+            raise HTTPException(409, "Wait for the active response sequence to finish.")
+        if ch.mode == "pcap":
+            ch.switch_mode("simulated")
+        ch.clear_attacks()
+        ch.operator_paused = True
+        ch.terminate()
+    elif action in ("divert", "block"):
+        if inc.source_mode != "simulated" or not controlled_address(inc.attacker_ip):
+            raise HTTPException(400, "Select a simulated incident with a documentation-range address.")
+        if action == "block":
+            blocklist.add(inc.attacker_ip, "Operator test block", inc.incident_id)
+        else:
+            registry = _attackers.get_registry()
+            registry.identify(ip=inc.attacker_ip)
+            blocklist.remove(inc.attacker_ip)
+            registry.set_status(inc.attacker_ip, "DIVERTED")
+            ch.activate_honeypot()
+    manager._log({"channel_id":ch.channel_id,"incident_id":incident_id,
+                  "level":"warning" if action == "alert" else "info",
+                  "message":f"Operator {action} · {incident_id}"})
+    ops.record(action, incident_id, "applied")
+    return inc.to_dict()
+
+
 # ── Health / root ─────────────────────────────────────────────────────────
 @app.get("/")
 async def root():
@@ -241,7 +332,7 @@ class AttackBody(BaseModel):
     attack_type: str = Field(..., pattern="^(mitm|replace|relay|inject)$")
     # If not given we use the caller's actual IP+port (real network metadata).
     attacker_ip: Optional[str] = None
-    attacker_port: Optional[int] = None
+    attacker_port: Optional[int] = Field(None, ge=0, le=65535)
     # System details reported by the attacker console (best-effort).
     platform: Optional[str] = None
     hostname: Optional[str] = None
@@ -268,7 +359,9 @@ async def trigger_attack(body: AttackBody, request: Request):
     # Capture REAL client metadata if none supplied
     real_ip = request.client.host if request.client else "0.0.0.0"
     real_port = request.client.port if request.client else 0
-    attacker_ip = body.attacker_ip or real_ip
+    attacker_ip = body.attacker_ip or "192.0.2.1"
+    if not controlled_address(attacker_ip):
+        raise HTTPException(422, "Use a documentation-range address for simulation.")
     attacker_port = body.attacker_port or real_port
     user_agent = request.headers.get("user-agent", "")
 
@@ -1656,6 +1749,9 @@ async def attacker_console():
 # ── WebSocket: live tick stream ───────────────────────────────────────────
 @app.websocket("/ws")
 async def ws_stream(ws: WebSocket):
+    if not ops.authorized(ws.cookies) or not ops.local_origin(ws.headers.get("origin")):
+        await ws.close(code=1008)
+        return
     await ws.accept()
     queue = manager.subscribe()
     try:
@@ -1668,6 +1764,9 @@ async def ws_stream(ws: WebSocket):
         })
         while True:
             msg = await queue.get()
+            if not ops.authorized(ws.cookies):
+                await ws.close(code=1008)
+                break
             await ws.send_json(msg)
     except WebSocketDisconnect:
         pass

@@ -103,7 +103,7 @@
 <div id="root"></div>
 <script type="text/babel">
 const { useState, useEffect, useRef } = React;
-const API = 'http://localhost:8000';
+const API = window.location.origin;
 
 const ATTACK_TYPES = [
   { id:'mitm',    label:'Man-in-the-Middle',   mitre:'T1557',     port:443, technique:'ARP cache poisoning + TLS downgrade',
@@ -405,7 +405,7 @@ function App() {
                 profiled your behaviour, and has now hard-blocked your system at the perimeter.
                 <br /><br />
                 Every attack you launch is rejected before it reaches any channel.
-                Your IP <b className="mono">{spoofIp}</b> is on the firewall blocklist.
+                Your IP <b className="mono">{spoofIp}</b> is on the application blocklist.
                 <br /><br />
                 <span style={{color:'var(--text3)'}}>
                   To run the demo again, change the "Source IP" by reloading and using a different address,
@@ -648,3 +648,4 @@ ReactDOM.createRoot(document.getElementById('root')).render(<App />);
 </script>
 </body>
 </html>
+

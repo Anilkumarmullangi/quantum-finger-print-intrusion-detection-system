@@ -163,6 +163,7 @@ class Channel:
         self.last_classification = None
         self.honeypot_active = False
         self.incident_ids: list[str] = []   # multiple concurrent incidents
+        self.operator_paused = False
         self.samples_seen = 0
         self.peak_score = 0.0
         self._learning_ticks_left = self.LEARNING_TICKS
@@ -369,6 +370,8 @@ class Channel:
           - if TERMINATED: produce no live data (flat zero)
           - if REAUTH: short period of clean baseline regeneration
         """
+        if self.operator_paused:
+            return self._snapshot(0.0, 0.0, "SESSION_STOPPED", {})
         if self.mode == MODE_PCAP:
             source = self.pcap_source
             count = source.packet_count if source else 0
@@ -655,6 +658,7 @@ class Channel:
         self.clear_attacks()
 
     def reset(self):
+        self.operator_paused = False
         """Full reset back to LEARNING for re-fingerprinting."""
         self.attacks.clear()
         self.honeypot_active = False
@@ -791,17 +795,6 @@ class ChannelManager:
                             "incident_id": incident.incident_id,
                         })
                         handled_keys.add(key)
-
-            # Honeypot packet counter — once the honeypot is active, the
-            # attacker (now unknowingly hitting the decoy) keeps pumping
-            # traffic. We increment as long as the honeypot is active and
-            # the channel hasn't returned to fully ACTIVE clean state yet.
-            if ch.honeypot_active and ch.state in ("UNDER_ATTACK", "TERMINATED", "REAUTH"):
-                hp_increment = random.randint(3, 12)
-                # Distribute across all active incidents for this channel
-                for inc in self.incidents:
-                    if inc.channel_id == ch.channel_id and inc.closed_at is None:
-                        inc.honeypot_packets += hp_increment
 
         await self.broadcast({
             "type": "tick",

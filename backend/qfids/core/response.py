@@ -39,6 +39,8 @@ class Incident:
     attacker_port: int
     peak_score: float = 0.0
     steps: list[dict] = field(default_factory=list)
+    investigated_at: Optional[float] = None
+    source_mode: str = "unknown"
     closed_at: Optional[float] = None
     honeypot_packets: int = 0
 
@@ -53,6 +55,9 @@ class Incident:
             "attack_type": self.attack_type,
             "attacker_ip": self.attacker_ip,
             "attacker_port": self.attacker_port,
+            "investigated_at": self.investigated_at,
+            "source_mode": self.source_mode,
+            "severity": "high" if self.peak_score >= 0.85 else "medium",
             "peak_score": round(self.peak_score, 4),
             "steps": self.steps,
             "closed_at": self.closed_at,
@@ -70,7 +75,7 @@ class ResponseEngine:
 
     STEP_DEFS = [
         ("terminate",
-         "Compromised session terminated. Firewall rule injected.",
+         "Application session suspended.",
          "danger"),
         ("reauthenticate",
          "Re-authentication initiated on verified backup path.",
@@ -79,7 +84,7 @@ class ResponseEngine:
          "Attacker rerouted to honeypot. Decoy channel active.",
          "info"),
         ("alert",
-         "Incident raised. Full forensic trace captured.",
+         "Incident raised. Response sequence recorded.",
          "success"),
     ]
     STEP_DELAYS = [0.0, 1.4, 2.6, 4.0]   # seconds after trigger
@@ -110,6 +115,7 @@ class ResponseEngine:
             attacker_ip=attacker_ip,
             attacker_port=attacker_port,
             peak_score=peak_score,
+            source_mode=channel.mode,
         )
 
         # Mark channel as under response immediately

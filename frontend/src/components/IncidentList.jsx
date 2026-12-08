@@ -1,4 +1,5 @@
 import React from 'react'
+import IncidentActions from './IncidentActions'
 
 const STEP_DEFS = [
   { id: 'terminate',      label: '1 · Terminate',       desc: 'Compromised session suspended' },
@@ -18,7 +19,7 @@ export default function IncidentList({ incidents }) {
   if (!incidents || incidents.length === 0) {
     return (
       <div className="blocklist-empty">
-        No incidents recorded — channels secure
+        No incidents recorded this session
       </div>
     )
   }
@@ -67,6 +68,7 @@ export default function IncidentList({ incidents }) {
               })}
             </div>
 
+            <IncidentActions incident={inc}/>
             {inc.honeypot_packets > 0 && (
               <div
                 style={{
@@ -88,3 +90,4 @@ export default function IncidentList({ incidents }) {
     </div>
   )
 }
+
