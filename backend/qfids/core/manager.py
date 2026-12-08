@@ -12,6 +12,8 @@ Each channel has its own:
 """
 from __future__ import annotations
 
+import os
+import zlib
 import asyncio
 import random
 import time
@@ -97,6 +99,8 @@ class ChannelTickPayload:
     dataset_segment: Optional[dict] = None
     cicids_segment: Optional[dict] = None
     pcap_packets: Optional[int] = None
+    reasons: list[str] = field(default_factory=list)
+    thresholds: dict = field(default_factory=dict)
     defense: Optional[dict] = None    # adaptive-threshold + baseline-guard status
 
     def to_dict(self) -> dict:
@@ -119,15 +123,17 @@ class Channel:
         self.channel_id = channel_id
         self.label = label
         self.bpf_filter = bpf_filter
+        seed = int(os.getenv("QFIDS_SEED", "42"))
+        self.source_seed = (seed + zlib.crc32(channel_id.encode())) % 2**32
         self.fingerprint = ChannelFingerprint(
             channel_id=channel_id,
             baseline_mean=baseline_mean,
             baseline_std=baseline_std,
-            laser_linewidth_bias=random.random(),
+            laser_linewidth_bias=random.Random(self.source_seed).random(),
         )
 
         # Noise sources — three flavours, all available; we switch at runtime.
-        self.generator = NoiseGenerator(self.fingerprint)
+        self.generator = NoiseGenerator(self.fingerprint, seed=self.source_seed)
         self.pcap_source: Optional[PcapNoiseSource] = None
         self.dataset_source: Optional[DatasetNoiseSource] = None
         self.mode: str = MODE_SIMULATED   # default: simulated for safety
@@ -248,7 +254,7 @@ class Channel:
             if self.bb84_source is None:
                 self.bb84_source = BB84QKDSource(
                     channel_id=self.channel_id,
-                    pulses_per_window=200,
+                    pulses_per_window=200, seed=self.source_seed,
                 )
 
         if self.mode == MODE_PCAP and self.pcap_source:
@@ -273,39 +279,18 @@ class Channel:
             window_size=30,
             baseline_size=self.AUTOFIT_BASELINE,
         )
-        if self.mode == MODE_PCAP and self.pcap_source and self.pcap_source.available:
-            # Use a smaller baseline corpus from real packets (simulated as
-            # bootstrap until enough real packets accumulate). The detector
-            # will continuously receive real samples after this.
-            # We seed with a synthesized baseline + light real-data pad.
-            samples = []
-            for _ in range(self.AUTOFIT_BASELINE * 30 + 50):
-                samples.append(self.generator.sample())  # synthetic seed
-            clean = _np.array(samples)
-        elif self.mode == MODE_DATASET and self.dataset_source and self.dataset_source.available:
-            # Train against the labelled clean segment of the bundled dataset.
-            # This is the validation pathway: detector trains on real-physics
-            # quantum noise, then live attack segments deform that fingerprint.
-            clean_samples = []
-            for seg in self.dataset_source._segments:  # type: ignore
-                if not seg.get("is_attack", False):
-                    clean_samples.extend(seg.get("samples", []))
-            if len(clean_samples) < self.AUTOFIT_BASELINE * 30:
-                # Pad with synthetic if dataset clean segment is too short
-                pad = self.AUTOFIT_BASELINE * 30 - len(clean_samples)
-                clean_samples.extend(self.generator.sample() for _ in range(pad))
-            clean = _np.array(clean_samples[: self.AUTOFIT_BASELINE * 30 + 50])
-        elif self.mode == MODE_CICIDS and self.cicids_source and self.cicids_source.available:
-            # Train from BENIGN flow intensities only
+        self.last_detection_status = None
+        self.last_classification = None
+        if self.mode == MODE_PCAP:
+            # Enrol the initial capture observations, then score subsequent windows.
+            self.detector.baseline_size = 10
+            return
+        elif self.mode == MODE_DATASET and self.dataset_source:
+            clean = _np.asarray(self.dataset_source.training_samples)
+        elif self.mode == MODE_CICIDS and self.cicids_source:
             from .cicids_source import _flow_to_intensity
-            benign_samples = []
-            for fl in self.cicids_source._flows:  # type: ignore
-                if not fl.get("is_attack"):
-                    benign_samples.append(_flow_to_intensity(fl, self.cicids_source._baseline))
-            if len(benign_samples) < self.AUTOFIT_BASELINE * 30:
-                pad = self.AUTOFIT_BASELINE * 30 - len(benign_samples)
-                benign_samples.extend(self.generator.sample() for _ in range(pad))
-            clean = _np.array(benign_samples[: self.AUTOFIT_BASELINE * 30 + 50])
+            src = self.cicids_source
+            clean = _np.asarray([_flow_to_intensity(f, src._baseline) for f in src.training_flows])
         elif self.mode == MODE_BB84 and self.bb84_source and self.bb84_source.available:
             # Train detector on QBER measurements from a CLEAN BB84 channel
             # (no Eve). This is the textbook "registration phase" of BB84:
@@ -322,6 +307,7 @@ class Channel:
                 self.generator.sample()
                 for _ in range(self.AUTOFIT_BASELINE * 30 + 50)
             ])
+        self.detector.baseline_size = min(self.detector.baseline_size, len(clean) // self.detector.window_size)
         self.detector.bulk_train(clean)
 
     def _next_sample(self, attack_type: Optional[str], intensity: float) -> float:
@@ -411,6 +397,10 @@ class Channel:
 
         # --- Visible LEARNING phase (model is already pretrained) ---
         if self.state == "LEARNING":
+            if not self.detector.trained:
+                self.detector.feed_baseline(sample)
+                if not self.detector.trained:
+                    return self._snapshot(sample, 0.0, "LEARNING", {})
             self._learning_ticks_left -= 1
             if self._learning_ticks_left <= 0:
                 self.state = "ACTIVE"
@@ -581,6 +571,8 @@ class Channel:
             score=score,
             status=status,
             features=features,
+            reasons=self.detector.reasons if features else [],
+            thresholds={"warning": self.detector.thr_suspicious, "alert": self.detector.thr_attack},
             baseline_mean=self.fingerprint.baseline_mean,
             baseline_std=self.fingerprint.baseline_std,
             learning_progress=(
@@ -672,18 +664,7 @@ class Channel:
         self.attack_history.clear()
         self.state = "LEARNING"
         self._learning_ticks_left = self.LEARNING_TICKS
-        self.detector = QFIDSDetector(
-            channel_id=self.channel_id,
-            window_size=30,
-            baseline_size=self.AUTOFIT_BASELINE,
-        )
-        # Bulk-retrain on a fresh clean sample
-        import numpy as _np
-        clean = _np.array([
-            self.generator.sample()
-            for _ in range(self.AUTOFIT_BASELINE * 30 + 50)
-        ])
-        self.detector.bulk_train(clean)
+        self._retrain_detector_bulk()
         # Reset hardening defences so the baseline reference is re-committed
         # cleanly after re-learning (prevents stale drift alerts).
         from .defenses import AdaptiveThreshold, BaselineIntegrityGuard
@@ -764,6 +745,13 @@ class ChannelManager:
         for ch in self.channels.values():
             snap = ch.tick()
             snapshots.append(snap.to_dict())
+            if snap.status in ("SAFE", "SUSPICIOUS", "ATTACK"):
+                if snap.status != ch.last_detection_status and snap.status != "SAFE":
+                    self._log({"level": "danger" if snap.status == "ATTACK" else "warning",
+                               "channel_id": ch.channel_id, "kind": "detection",
+                               "source": ch.mode, "score": snap.score, "reasons": snap.reasons,
+                               "message": f"{snap.status} ({snap.score:.3f}) " + ", ".join(snap.reasons)})
+                ch.last_detection_status = snap.status
 
             # Detect ATTACK status — fire a SEPARATE incident for each
             # active attack that doesn't yet have an incident. This is

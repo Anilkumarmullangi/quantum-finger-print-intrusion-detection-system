@@ -79,6 +79,11 @@ def _flow_to_intensity(flow: dict, baseline: dict) -> float:
     # Tiny-packet attacks (port scans)
     if f.get("fwd_packet_len_mean", 100) < 80:
         z += 0.7
+    # Connection duration and forward spacing complement rate and flag features.
+    for key in ("flow_duration_us", "fwd_iat_mean_us"):
+        value = f.get(key)
+        if value is not None and key in baseline:
+            z += 0.15 * abs(math.log10((max(value, 0) + 1) / (baseline[key] + 1)))
     return float(z)
 
 
@@ -122,9 +127,24 @@ class CICIDSSource:
                 self._error = "dataset is empty"
                 return
             # Compute baseline from BENIGN flows for intensity normalisation
-            benign = [fl for fl in self._flows if not fl.get("is_attack")]
+            # Reserve the first half of benign rows for fitting only.
+            # Remove duplicate feature records before splitting.
+            unique = {}
+            for flow in self._flows:
+                key = json.dumps(flow.get("features", {}), sort_keys=True)
+                unique.setdefault(key, flow)
+            rows = list(unique.values())
+            benign = [row for row in rows if not row.get("is_attack")]
+            benign = benign[:len(benign)//2]
+            if len(benign) < 60:
+                raise ValueError("Need at least 60 distinct benign training rows")
+            training_ids = {id(row) for row in benign}
+            self._flows = [row for row in rows if id(row) not in training_ids]
+            self.training_flows = benign
             if benign:
                 self._baseline = {
+                    "flow_duration_us": _median(benign, "flow_duration_us"),
+                    "fwd_iat_mean_us": _median(benign, "fwd_iat_mean_us"),
                     "flow_packets_per_s": _median(benign, "flow_packets_per_s"),
                     "flow_bytes_per_s":   _median(benign, "flow_bytes_per_s"),
                 }
@@ -159,6 +179,7 @@ class CICIDSSource:
             if not self._loaded or not self._flows:
                 return 0.0
             flow = self._flows[self._idx]
+            self._last_idx = self._idx
             self._idx += 1
             if self._idx >= len(self._flows):
                 if self.loop:
@@ -173,7 +194,7 @@ class CICIDSSource:
         with self._lock:
             if not self._flows:
                 return {"label": "—", "is_attack": False}
-            idx = (self._idx - 1) % len(self._flows) if self._idx > 0 else 0
+            idx = getattr(self, "_last_idx", 0)
             flow = self._flows[idx]
             return {
                 "label":     flow.get("label", "?"),

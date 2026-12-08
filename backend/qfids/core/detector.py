@@ -8,6 +8,7 @@ Pipeline:
 """
 from __future__ import annotations
 
+import os
 import numpy as np
 from collections import deque
 from dataclasses import dataclass
@@ -27,11 +28,13 @@ def extract_features(window: np.ndarray) -> np.ndarray:
     if window.size < 3:
         return np.zeros(7, dtype=float)
     arr = window.astype(float)
+    if not np.isfinite(arr).all():
+        raise ValueError("Window contains non-finite samples")
     mean = float(np.mean(arr))
     var = float(np.var(arr))
     std = float(np.std(arr))
-    skew = float(sp_stats.skew(arr))
-    kurt = float(sp_stats.kurtosis(arr))
+    skew = float(sp_stats.skew(arr)) if std > 1e-12 * max(1, abs(mean)) else 0.0
+    kurt = float(sp_stats.kurtosis(arr)) if std > 1e-12 * max(1, abs(mean)) else 0.0
     p2p = float(np.ptp(arr))
     q75, q25 = np.percentile(arr, [75, 25])
     iqr = float(q75 - q25)
@@ -66,15 +69,20 @@ class QFIDSDetector:
         channel_id: str,
         window_size: int = WINDOW_DEFAULT,
         baseline_size: int = BASELINE_DEFAULT,
-        thr_suspicious: float = THR_SUSPICIOUS,
-        thr_attack: float = THR_ATTACK,
+        thr_suspicious: float | None = None,
+        thr_attack: float | None = None,
         contamination: float = 0.04,
     ):
         self.channel_id = channel_id
         self.window_size = window_size
         self.baseline_size = baseline_size
-        self.thr_suspicious = thr_suspicious
-        self.thr_attack = thr_attack
+        self.seed = int(os.getenv("QFIDS_SEED", "42"))
+        self.contamination = contamination
+        self.thr_suspicious = float(os.getenv("QFIDS_WARN", "0.45")) if thr_suspicious is None else thr_suspicious
+        self.thr_attack = float(os.getenv("QFIDS_ALERT", "0.65")) if thr_attack is None else thr_attack
+        if not 0 < self.thr_suspicious < self.thr_attack <= 1:
+            raise ValueError("Require 0 < QFIDS_WARN < QFIDS_ALERT <= 1")
+        self.reasons = []
 
         self.window: deque[float] = deque(maxlen=window_size)
         # Training pool: each "training sample" is a feature vector
@@ -129,10 +137,12 @@ class QFIDSDetector:
         X = np.vstack(self._train_pool)
         self._iforest = IsolationForest(
             n_estimators=120,
-            contamination=0.04,
-            random_state=42,
+            contamination=self.contamination,
+            random_state=self.seed,
         )
         self._iforest.fit(X)
+        self.center = np.median(X, axis=0)
+        self.scale = np.maximum(np.std(X, axis=0), 1e-8)
         # Calibrate so that ordinary clean noise sits near 0 and only
         # genuine outliers approach 1. We use the 5th percentile of
         # training scores as "comfortably normal" (anomaly ≈ 0.0) and
@@ -153,6 +163,10 @@ class QFIDSDetector:
         Push a live sample. Returns a Classification once the window is full
         AND the model is trained; otherwise None (still warming up).
         """
+        if not np.isfinite(sample):
+            self.window.clear()
+            self.reasons = []
+            return None
         self.window.append(sample)
         if not self.trained or len(self.window) < self.window_size:
             return None
@@ -167,6 +181,11 @@ class QFIDSDetector:
         anomaly_score = float(np.clip(1.0 - normal_score, 0.0, 1.0))
 
         status = self._classify(anomaly_score)
+        offsets = (feats - self.center) / self.scale
+        self.reasons = [
+            f"{FEATURE_NAMES[i]} {('above' if offsets[i] > 0 else 'below')} baseline median"
+            for i in np.argsort(-np.abs(offsets))[:2] if abs(offsets[i]) >= 1
+        ]
 
         return Classification(
             status=status,

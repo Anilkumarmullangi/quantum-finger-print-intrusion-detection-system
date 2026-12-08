@@ -1,0 +1,10 @@
+# Fingerprint detection
+Each channel scores a 30-observation sliding window. Training uses disjoint 30-observation windows. Features are mean, variance, standard deviation, skewness, excess kurtosis, range and interquartile range. Flat windows use zero for skewness and kurtosis. An invalid inference sample clears the window. The score scales Isolation Forest output using its training median and dispersion. It is a relative anomaly score, not an attack probability. Explanations rank departures from the training feature medians in standard-deviation units; they are descriptive, not causal attributions.
+
+Network-flow replay summarizes packet and byte rates, SYN presence, directional imbalance, short forward packets, duration and forward inter-arrival spacing. Medians come only from the reserved benign rows. Exact feature duplicates are removed before splitting. The first half of distinct benign rows is reserved and excluded from replay. Photon replay reserves its first clean segment. These small demonstration splits do not establish independent capture-day or device-level generalization.
+
+Live capture enrolls ten windows (300 sampled observations) before scoring later traffic. Start enrollment during a trusted baseline period. Imported PCAP and external randomness modes still use the existing simulated bootstrap and are unsuitable for benchmark comparisons.
+
+Set QFIDS_WARN (default 0.45), QFIDS_ALERT (0.65), and QFIDS_SEED (42) in the backend environment before startup. Require 0 < warning < alert <= 1. Use an integer seed in the sklearn range 0 through 4294967295. Detector fits and seeded noise draws are reproducible for identical inputs. Live packet arrival, external randomness and clock-driven demo scenarios may vary.
+
+A transition to SUSPICIOUS or ATTACK produces an in-memory detection entry independently of replay labels. Repeated windows of the same status do not flood the log. Response incidents are separate and may consult scenario labels. Use the Fingerprint Analysis page for scores and feature departures and Live Monitoring for event history.

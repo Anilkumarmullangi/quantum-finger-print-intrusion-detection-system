@@ -71,6 +71,11 @@ class DatasetNoiseSource:
                 raw = json.load(f)
             self._meta = raw.get("metadata", {})
             self._segments = raw.get("segments", [])
+            clean = next((seg for seg in self._segments if not seg.get("is_attack")), None)
+            if clean is None or len(clean.get("samples", [])) < 60:
+                raise ValueError("Need a clean calibration segment of at least 60 samples")
+            self.training_samples = clean["samples"]
+            self._segments.remove(clean)
             if not self._segments:
                 self._error = "dataset has no segments"
                 return
