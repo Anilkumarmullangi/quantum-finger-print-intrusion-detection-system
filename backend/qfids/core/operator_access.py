@@ -6,9 +6,7 @@ import time
 from collections import deque
 from urllib.parse import urlsplit
 
-KEY = os.getenv("QFIDS_OPERATOR_KEY", "")
-sessions = {}
-audit = deque(maxlen=1000)
+from . import storage
 
 
 def local_origin(origin):
@@ -22,21 +20,13 @@ def local_origin(origin):
 
 
 def login(key):
-    if len(KEY) < 24 or not hmac.compare_digest(key.encode(), KEY.encode()):
-        return None
-    now = time.time()
-    for token in list(sessions):
-        if sessions[token] <= now:
-            del sessions[token]
-    token = secrets.token_urlsafe(32)
-    sessions[token] = now + 3600
-    return token
+    return storage.login("operator",key)
 
 
 def authorized(cookies):
-    return sessions.get(cookies.get("qfids_operator"), 0) > time.time()
+    user = storage.profile(cookies.get("qfids_operator"))
+    return bool(user and user.get("role") == "operator")
 
 
-def record(action, target, result):
-    audit.appendleft(dict(timestamp=time.time(), actor="local operator", action=action,
-                          target=target, result=result))
+def record(action,target,result):
+    storage.save("audit",dict(timestamp=time.time(),actor="local operator",action=action,target=target,result=result))

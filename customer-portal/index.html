@@ -208,7 +208,7 @@ try {
 <script type="text/babel">
 const { useState, useEffect, useRef } = React;
 
-const API = 'http://localhost:8000'; // same origin
+const API = window.location.origin; // same origin
 
 function authHeaders(token) {
   return { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token };
@@ -218,7 +218,7 @@ function authHeaders(token) {
    FB_ON is true only when a real Firebase config was provided in the <head>.
    When false, the portal uses the legacy email-only (in-memory) flow so the
    demo keeps working without any Firebase setup. */
-const FB_ON = typeof window !== 'undefined' && window.FIREBASE_READY === true;
+let FB_ON = false;
 
 async function fbSignUp(email, password) {
   const cred = await window.firebase.auth().createUserWithEmailAndPassword(email, password);
@@ -298,9 +298,9 @@ function SignIn({ onLogin, onToast }) {
     try {
       const r = await fetch(API + '/api/portal/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: value }),
+        body: JSON.stringify({ email: value, password }),
       });
-      if (r.status === 401) throw new Error('No account found for that email. Create one with “Register”.');
+      if (r.status === 401) throw new Error('Invalid email or password.');
       if (!r.ok) throw new Error(await readError(r, 'Sign-in failed. Please try again.'));
       const data = await r.json();
       localStorage.setItem('qfids_portal_token', data.token);
@@ -325,7 +325,7 @@ function SignIn({ onLogin, onToast }) {
           placeholder="you@company.com"
         />
       </div>
-      {FB_ON && (
+      {(
         <div className="field">
           <label>Password</label>
           <input
@@ -341,16 +341,7 @@ function SignIn({ onLogin, onToast }) {
       </button>
       <div className="login-err">{err}</div>
 
-      {!FB_ON && (
-        <div className="demo-creds">
-          <h4>Demo accounts — click to sign in</h4>
-          {demoAccounts.map((a) => (
-            <div className="demo-row" key={a.email} onClick={() => doLoginLegacy(a.email)}>
-              <span>{a.label}</span><span className="mono">→</span>
-            </div>
-          ))}
-        </div>
-      )}
+
     </div>
   );
 }
@@ -406,6 +397,7 @@ function Register({ onLogin, onToast, onDone }) {
     setBusy(true); setErr('');
     try {
       let body = { name, company, email, plan, channels: picked };
+      if (!FB_ON) body.password=password;
       let savedToken;
 
       if (FB_ON) {
@@ -453,9 +445,9 @@ function Register({ onLogin, onToast, onDone }) {
         <label>Work email</label>
         <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
       </div>
-      {FB_ON && (
+      {(
         <div className="field">
-          <label>Password (min 6 characters)</label>
+          <label>Password (12+ characters for local accounts)</label>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
         </div>
       )}
@@ -817,6 +809,7 @@ function AddCustomerModal({ onClose, onToast }) {
     setBusy(true); setErr('');
     try {
       let body = { name, company, email, plan, channels: picked };
+      if (!FB_ON) body.password=password;
 
       if (FB_ON) {
         // Create the new customer's Firebase user on a SECONDARY app instance so
@@ -887,9 +880,9 @@ function AddCustomerModal({ onClose, onToast }) {
                 <label>Work email</label>
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
               </div>
-              {FB_ON && (
+              {(
                 <div className="field">
-                  <label>Temporary password (min 6 chars)</label>
+                  <label>Account password (12+ characters for local accounts)</label>
                   <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" />
                 </div>
               )}
@@ -985,6 +978,10 @@ function App() {
 
   const handleLogin = (tok, cust) => { setToken(tok); setCustomer(cust); };
   const handleLogout = async () => {
+    if (!FB_ON) {
+      const reply=await fetch(API+'/api/portal/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});
+      if (!reply.ok) { window.alert('Sign-out failed. Please retry.'); return; }
+    }
     await fbSignOut();
     localStorage.removeItem('qfids_portal_token');
     setToken(null); setCustomer(null);
@@ -1008,7 +1005,11 @@ function App() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+fetch(API+'/api/portal/config').then(r=>r.json()).then(cfg=>{
+  FB_ON = cfg.provider === 'firebase';
+  if (FB_ON && !window.FIREBASE_READY) throw Error('Firebase client configuration unavailable.');
+  ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+}).catch(()=>{document.getElementById('root').textContent='Account service unavailable. Reload to retry.'});
 </script>
 </body>
 </html>

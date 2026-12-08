@@ -20,5 +20,5 @@ export default function OperatorWorkspace(){
     }catch(err){fail(err.message)}
   }
   if(active)return <><App/><button className="btn" onClick={async()=>{try{const r=await fetch('/api/operator/logout',{method:'POST'});if(!r.ok)throw Error('Sign-out failed');setActive(false)}catch(e){fail(e.message)}}}>Sign out of operator workspace</button>{error && <p role="alert">{error}</p>}</>
-  return <main className="surface" style={{maxWidth:480,margin:'12vh auto'}}><h1>Operator sign-in</h1><p>Enter the operator key configured on your local backend.</p><form onSubmit={login}><label>Operator key <input required type="password" value={key} onChange={e=>setKey(e.target.value)}/></label> <button className="btn">Sign in</button></form>{error && <p role="alert">{error}</p>}</main>
+  return <main className="surface" style={{maxWidth:480,margin:'12vh auto'}}><h1>Operator sign-in</h1><p>Enter the password for the local operator account.</p><form onSubmit={login}><label>Operator password <input required type="password" value={key} onChange={e=>setKey(e.target.value)}/></label> <button className="btn">Sign in</button></form>{error && <p role="alert">{error}</p>}</main>
 }

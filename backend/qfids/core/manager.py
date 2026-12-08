@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Optional, Union
 
 from .noise import NoiseGenerator, ChannelFingerprint
+from . import storage
 from .detector import QFIDSDetector
 from .response import ResponseEngine, Incident
 from .blocklist import Blocklist
@@ -270,6 +271,7 @@ class Channel:
         self.attack_history.clear()
         self.state = "LEARNING"
         self._learning_ticks_left = self.LEARNING_TICKS
+        storage.save("monitor",{"channel":self.channel_id,"mode":mode,"paused":self.operator_paused},self.channel_id)
         return True, f"switched to {mode}"
 
     def _retrain_detector_bulk(self):
@@ -663,7 +665,7 @@ class Channel:
 
     def reset(self):
         self.operator_paused = False
-        """Full reset back to LEARNING for re-fingerprinting."""
+        storage.save("monitor",{"channel":self.channel_id,"mode":self.mode,"paused":False},self.channel_id)
         self.attacks.clear()
         self.honeypot_active = False
         self.incident_ids.clear()
@@ -787,6 +789,7 @@ class ChannelManager:
                             peak_score=ch.peak_score,
                             on_step=self._on_response_step,
                         )
+                        storage.save("incident",vars(incident),incident.incident_id)
                         self.incidents.append(incident)
                         self._log({
                             "level": "danger",
@@ -814,6 +817,7 @@ class ChannelManager:
         })
 
     async def _on_response_step(self, step_name, message, level, incident):
+        storage.save("incident",vars(incident),incident.incident_id)
         self._log({
             "level": level,
             "channel_id": incident.channel_id,
@@ -828,6 +832,7 @@ class ChannelManager:
     def _log(self, entry: dict):
         entry["ts"] = time.time()
         entry["ts_iso"] = time.strftime("%H:%M:%S", time.localtime(entry["ts"]))
+        storage.save("event",entry)
         self.event_log.appendleft(entry)
         # Fire-and-forget broadcast
         asyncio.create_task(self.broadcast({
@@ -876,6 +881,7 @@ class ChannelManager:
     def reset_all(self):
         for ch in self.channels.values():
             ch.reset()
+        storage.clear_runtime_history()
         self.incidents.clear()
         self.event_log.clear()
         self.blocklist.clear()

@@ -74,7 +74,7 @@ def init() -> bool:
     except Exception as e:  # firebase-admin not installed
         _init_error = (
             "firebase-admin not installed — run `pip install firebase-admin`. "
-            "Falling back to in-memory accounts."
+            "Using local SQLite accounts."
         )
         _enabled = False
         return False
@@ -84,7 +84,7 @@ def init() -> bool:
         _init_error = (
             "No Firebase service-account JSON found "
             "(expected backend/firebase-service-account.json). "
-            "Falling back to in-memory accounts."
+            "Using local SQLite accounts."
         )
         _enabled = False
         return False
@@ -98,7 +98,7 @@ def init() -> bool:
         _enabled = True
         _init_error = None
     except Exception as e:
-        _init_error = f"Firebase init failed: {e}. Falling back to in-memory accounts."
+        _init_error = f"Firebase init failed: {e}. Using local SQLite accounts."
         _enabled = False
     return _enabled
 
@@ -187,3 +187,4 @@ def update_channels(uid: str, channels: list[str]) -> Optional[dict]:
         return None
     ref.update({"channels": channels})
     return ref.get().to_dict()
+

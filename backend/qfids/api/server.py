@@ -41,6 +41,23 @@ manager = ChannelManager(blocklist)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    storage.initialize()
+    from qfids.core.response import Incident
+    for item in reversed(storage.history("incident",-1)):
+        incident = Incident(**item)
+        if incident.closed_at is None:
+            incident.closed_at = time.time()
+            incident.steps.append({"step":"interrupted","message":"Backend restarted","ts":incident.closed_at})
+            storage.save("incident",vars(incident),incident.incident_id)
+        manager.incidents.append(incident)
+    manager.event_log.extend(storage.history("event",200))
+    for cfg in storage.history("monitor"):
+        ch = manager.channels.get(cfg["channel"])
+        if ch and cfg["mode"] in ("dataset","cicids","bb84"):
+            ch.switch_mode(cfg["mode"])
+        if ch and cfg.get("paused"):
+            ch.operator_paused = True
+            ch.terminate()
     manager.start()
 
     # Initialise Firebase (Firestore + Auth) if configured. Falls back to the
@@ -104,7 +121,7 @@ async def enforce_blocklist(request: Request, call_next):
     return await call_next(request)
 
 
-from qfids.core import operator_access as ops
+from qfids.core import storage, operator_access as ops
 from qfids.core.blocklist import controlled_address
 from typing import Literal
 
@@ -145,7 +162,7 @@ async def operator_session():
 
 @app.post("/api/operator/logout")
 async def operator_logout(request: Request):
-    ops.sessions.pop(request.cookies.get("qfids_operator"), None)
+    storage.revoke(request.cookies.get("qfids_operator"))
     reply = JSONResponse({"ok":True})
     reply.delete_cookie("qfids_operator")
     return reply
@@ -153,7 +170,7 @@ async def operator_logout(request: Request):
 
 @app.get("/api/operator/audit")
 async def operator_audit():
-    return list(ops.audit)
+    return storage.history("audit")
 
 
 class IncidentAction(BaseModel):
@@ -191,6 +208,8 @@ async def incident_action(incident_id: str, body: IncidentAction):
     manager._log({"channel_id":ch.channel_id,"incident_id":incident_id,
                   "level":"warning" if action == "alert" else "info",
                   "message":f"Operator {action} · {incident_id}"})
+    storage.save("incident",vars(inc),incident_id)
+    storage.save("monitor",{"channel":ch.channel_id,"mode":ch.mode,"paused":ch.operator_paused},ch.channel_id)
     ops.record(action, incident_id, "applied")
     return inc.to_dict()
 
@@ -1329,16 +1348,16 @@ def _auth_customer(token: Optional[str]) -> _CustomerView:
         return _CustomerView(_customers.public_from_doc(doc), doc.get("channels", []) or [])
 
     # ── fallback: in-memory registry ──
-    cust = _customers.get_registry().authenticate(raw)
-    if cust is None:
-        raise HTTPException(status_code=401, detail="invalid token")
-    return _CustomerView(cust.public_dict(), cust.channels)
+    user = storage.profile(raw)
+    if not user or user.get("role") != "customer":
+        raise HTTPException(401,"Invalid or expired customer session")
+    return _CustomerView(user,user["channels"])
 
 
-def _all_customers_public() -> list[dict]:
+def _all_customers_public():
     if _fb.enabled():
         return [_customers.public_from_doc(d) for d in _fb.all_customers()]
-    return [c.public_dict() for c in _customers.get_registry().all()]
+    return storage.customers()
 
 
 def _taken_channels(exclude_email: Optional[str] = None) -> set[str]:
@@ -1351,12 +1370,14 @@ def _taken_channels(exclude_email: Optional[str] = None) -> set[str]:
 
 
 class CustomerLoginRequest(BaseModel):
+    password: Optional[str] = Field(None,max_length=512)
     email: Optional[str] = None
     token: Optional[str] = None
     id_token: Optional[str] = None   # Firebase ID token
 
 
 class CustomerRegisterRequest(BaseModel):
+    password: Optional[str] = Field(None,max_length=512)
     name: str
     company: str
     email: str
@@ -1368,7 +1389,7 @@ class CustomerRegisterRequest(BaseModel):
 @app.get("/api/portal/config")
 async def portal_config():
     """Tells the frontend whether Firebase auth is active on this server."""
-    return {"firebase": _fb.status()}
+    return {"provider":"firebase" if _fb.enabled() else "sqlite", "firebase": {"enabled":_fb.enabled()}}
 
 
 @app.get("/api/portal/plans")
@@ -1401,15 +1422,16 @@ async def portal_login(req: CustomerLoginRequest):
             raise HTTPException(status_code=404, detail="no customer profile — please register")
         return {"ok": True, "token": req.id_token, "customer": _customers.public_from_doc(doc)}
 
-    reg = _customers.get_registry()
-    cust = None
-    if req.token:
-        cust = reg.authenticate(req.token)
-    elif req.email:
-        cust = reg.by_email(req.email)
-    if cust is None:
-        raise HTTPException(status_code=401, detail="unknown customer")
-    return {"ok": True, "token": cust.token, "customer": cust.public_dict()}
+    token = storage.login("customer:"+(req.email or "").strip().lower(),req.password or "")
+    if not token:
+        raise HTTPException(401,"Invalid email or password")
+    return {"ok":True,"token":token,"customer":storage.profile(token)}
+
+
+@app.post("/api/portal/logout")
+async def portal_logout(authorization: Optional[str] = Header(None)):
+    storage.revoke(_strip_bearer(authorization))
+    return {"ok": True}
 
 
 @app.get("/api/portal/available-channels")
@@ -1459,6 +1481,8 @@ async def portal_register(req: CustomerRegisterRequest):
     existing_channel_ids = set(manager.channels.keys())
     requested = [c for c in (req.channels or []) if c]
     limit = plans[plan]["max_channels"]
+    if len(requested) != len(set(requested)):
+        raise HTTPException(422,"Duplicate channels")
     if len(requested) > limit:
         raise HTTPException(
             status_code=400,
@@ -1487,17 +1511,26 @@ async def portal_register(req: CustomerRegisterRequest):
         return {"ok": True, "token": req.id_token, "customer": _customers.public_from_doc(doc)}
 
     # ── fallback: in-memory ──
-    reg = _customers.get_registry()
-    if reg.by_email(email) is not None:
-        raise HTTPException(status_code=409, detail="an account with this email already exists")
-    taken = _taken_channels()
-    for cid in requested:
-        if cid not in existing_channel_ids:
-            raise HTTPException(status_code=400, detail=f"unknown channel '{cid}'")
-        if cid in taken:
-            raise HTTPException(status_code=409, detail=f"channel '{cid}' is already assigned")
-    cust = reg.create(name=name, company=company, email=email, plan=plan, channels=requested)
-    return {"ok": True, "token": cust.token, "customer": cust.public_dict()}
+    import re, uuid
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+",email) or len(email)>254:
+        raise HTTPException(422,"Invalid email")
+    if not req.password or len(req.password)<12:
+        raise HTTPException(422,"Use at least 12 characters for the password.")
+    if any(cid not in existing_channel_ids for cid in requested):
+        raise HTTPException(422,"Unknown channel")
+    profile={"customer_id":uuid.uuid4().hex,"role":"customer","name":name,"company":company,
+             "email":email,"plan":plan,"channels":requested,"channel_count":len(requested),
+             "plan_details":plans[plan],"created_at":time.time()}
+    try:
+        token=storage.register(profile,req.password)
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from exc
+    return {"ok":True,"token":token,"customer":profile}
+
+
+@app.get("/api/operator/history/{kind}")
+async def saved_history(kind: Literal["experiment","monitor","event"]):
+    return storage.history(kind)
 
 
 @app.get("/api/portal/me")
@@ -1796,7 +1829,9 @@ async def evaluate_dataset(seed: int = Query(42, ge=0, le=4294967295),
         finally:
             await file.close()
     try:
-        return await asyncio.to_thread(flow_evaluation.evaluate, raw, name, seed)
+        report = await asyncio.to_thread(flow_evaluation.evaluate, raw, name, seed)
+        storage.save("experiment",{"kind":"flows","timestamp":time.time(),"report":report})
+        return report
     except (ValueError, _csv.Error) as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -1813,8 +1848,11 @@ def quantum_experiment(body: QuantumExperiment):
     channel = BB84Channel("experiment", seed=body.seed)
     channel.BASIS_MISALIGNMENT = body.noise
     stats = channel.run_window(body.pulses, body.interception)
-    return {"settings": body.model_dump(), "sent": stats.n_pulses_sent,
+    report = {"settings": body.model_dump(), "sent": stats.n_pulses_sent,
             "received": stats.n_received, "sifted": stats.n_sifted,
             "revealed": stats.n_sample_size, "errors": stats.n_errors_sampled,
             "qber": stats.qber, "loss": channel.CHANNEL_LOSS,
             "efficiency": channel.DETECTOR_EFF, "dark_count": channel.DARK_COUNT_PROB}
+
+    storage.save("experiment",{"kind":"bb84","timestamp":time.time(),"report":report})
+    return report
