@@ -73,6 +73,9 @@ async def lifespan(app: FastAPI):
     task = asyncio.create_task(intel_loop())
     yield
     task.cancel()
+    for ch in manager.channels.values():
+        if ch.pcap_source:
+            ch.pcap_source.stop()
 
 
 app = FastAPI(title="Quantum Fingerprint Intrusion Detection System", version="2.0.0", lifespan=lifespan)
@@ -513,6 +516,39 @@ async def set_all_modes(body: ModeBody):
         "message": f"All channels switched to {body.mode} mode",
     })
     return {"ok": True, "mode": body.mode, "results": results}
+
+
+@app.get("/api/capture")
+async def capture_status():
+    from qfids.core.capture_hardware import inventory
+    return {**inventory(), "sessions": {cid: ch.pcap_source.health() for cid, ch in manager.channels.items() if ch.pcap_source}}
+
+
+class CaptureRequest(BaseModel):
+    interface_id: str
+    authorized: bool
+
+
+@app.post("/api/capture/{channel_id}")
+async def start_capture(channel_id: str, body: CaptureRequest, request: Request):
+    from qfids.core.capture_hardware import inventory
+    if not request.client or request.client.host not in ("127.0.0.1", "::1") or request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "Start capture from the local dashboard.")
+    ch = manager.channels.get(channel_id)
+    if ch is None:
+        raise HTTPException(404, "Unknown channel.")
+    if not body.authorized:
+        raise HTTPException(400, "Confirm permission to monitor this interface.")
+    if ch.mode == "pcap":
+        raise HTTPException(409, "Stop the current capture before starting another.")
+    hardware = inventory()
+    device = next((d for d in hardware["interfaces"] if d["id"] == body.interface_id and d["eligible"]), None)
+    if not device:
+        raise HTTPException(400, hardware["reason"] or "Interface unavailable.")
+    ok, message = ch.switch_mode("pcap", device["device"])
+    if not ok:
+        raise HTTPException(400, message)
+    return ch.pcap_source.health()
 
 
 @app.get("/api/sources/health")

@@ -388,7 +388,6 @@ function ModeSwitcherButton({
     { id: 'simulated', label: 'SIM',               desc: 'Synthetic baseline + injected attacks' },
     { id: 'dataset',   label: 'DATASET',           desc: 'Quantum noise replay (Excelitas SPCM physics)' },
     { id: 'cicids',    label: 'CICIDS-2017',       desc: '5 attack classes from network IDS benchmark' },
-    { id: 'pcap',      label: 'Live PCAP',         desc: 'Real packet capture (requires sudo)' },
     { id: 'anu_qrng',  label: 'ANU QRNG · live',   desc: 'Real quantum random numbers from ANU API' },
     { id: 'bb84',      label: 'BB84 · Quantum KD', desc: 'Real BB84 protocol with QBER monitoring' },
   ]

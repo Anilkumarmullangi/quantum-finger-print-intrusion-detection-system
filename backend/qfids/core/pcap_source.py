@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import Optional, Callable
 
 try:
-    from scapy.all import sniff, IP, TCP, UDP, Ether, conf  # type: ignore
+    from scapy.all import sniff, IPv6, IP, TCP, UDP, Ether, conf  # type: ignore
     _scapy_available = True
 except Exception:  # pragma: no cover
     _scapy_available = False
@@ -115,6 +115,11 @@ class PcapNoiseSource:
             self._error = "scapy not installed"
             return
         self._stop.clear()
+        try:
+            self._socket = conf.L2listen(iface=self.interface, filter=self.bpf_filter or None, promisc=False)
+        except Exception as exc:
+            self._error = f"Could not open the selected interface: {exc}"
+            return
         self._thread = threading.Thread(
             target=self._run, name=f"pcap-{self.channel_id}", daemon=True
         )
@@ -122,7 +127,9 @@ class PcapNoiseSource:
 
     def stop(self):
         self._stop.set()
-        # Don't join — sniff blocks; the thread is daemon, exits with process
+        if self._thread:
+            self._thread.join()
+
 
     @property
     def available(self) -> bool:
@@ -136,13 +143,8 @@ class PcapNoiseSource:
     # ── Capture loop ──────────────────────────────────────────────────────
     def _run(self):
         try:
-            sniff(
-                filter=self.bpf_filter or None,
-                iface=self.interface,
-                prn=self._on_packet,
-                store=False,
-                stop_filter=lambda _: self._stop.is_set(),
-            )
+            while not self._stop.is_set():
+                sniff(opened_socket=self._socket, prn=self._on_packet, store=False, timeout=0.4)
         except PermissionError:
             self._error = (
                 "permission denied — packet capture needs root "
@@ -160,10 +162,13 @@ class PcapNoiseSource:
             self._error = f"unexpected capture error: {e}"
             self._on_error(self._error)
 
+        finally:
+            self._socket.close()
+
     def _on_packet(self, pkt):
         now = time.time()
         try:
-            ip = pkt[IP] if IP in pkt else None
+            ip = pkt[IP] if IP in pkt else pkt[IPv6] if IPv6 in pkt else None
             if ip is None:
                 return
             sport = 0
@@ -276,6 +281,8 @@ class PcapNoiseSource:
                 "interface": self.interface,
                 "filter": self.bpf_filter,
                 "packets_seen": self._packet_count,
+                "recent_bytes": sum(p.size for p in self._packets),
+                "recent_packets": len(self._packets),
                 "buffer_size": len(self._iats),
                 "baseline_iat": self._baseline_iat,
                 "error": self._error,

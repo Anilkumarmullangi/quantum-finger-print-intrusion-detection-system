@@ -15,6 +15,7 @@ import IntelligencePanel from './components/IntelligencePanel'
 import IntroSequence from './components/IntroSequence'
 import { QFIDSMark, QFIDSWordmark } from './components/Logo'
 
+import CapturePanel from './components/CapturePanel'
 import './workspace.css'
 
 const pages = ['Overview','Live Monitoring','Fingerprint Analysis','Threat Detection','Incident Management','Quantum Security','Dataset & Experiments','System Settings']
@@ -47,7 +48,7 @@ export default function App() {
     {page===pages[0] && <><p className="source-caption">{modeNames.join(' · ') || 'Monitoring source pending'}</p><div className="metrics-row">{[['Monitored channels',channels.length],['Active incidents',globalState.active_incidents],['Total incidents',globalState.total_incidents],['Application blocks',globalState.blocked_ips]].map(([k,v])=><div key={k}><small>{k}</small><b>{ready?v:'—'}</b></div>)}</div>
     <Panel title="Channel activity"><p>Recent source samples · each trace uses its own scale</p>{channels.map(c=><button className="trace" key={c.channel_id} onClick={()=>select(c.channel_id)}><strong>{c.label}</strong><Signal values={c.history || []}/><span>{c.status}</span></button>)}</Panel>
     <div className="overview-pair"><Panel title="Recent incidents">{incidents.length?<IncidentList incidents={incidents.slice(0,3)}/>:<p>{ready?'No incidents recorded this session.':'Awaiting incident data.'}</p>}<button onClick={()=>go(pages[4])}>Open incident history →</button></Panel><Panel title="System health"><div className="qdline">Telemetry service <strong>{ready?'Receiving samples':'Waiting'}</strong></div><div className="qdline">Channels under alert <strong>{ready?channels.filter(c=>c.status==='ATTACK').length:'—'}</strong></div><button onClick={()=>go(pages[1])}>Inspect live channels →</button></Panel></div></>}
-    {page===pages[1] && <>{sourcePanel}{cards}<Panel title="Operations log"><EventLog entries={log}/><button onClick={()=>api.downloadLog(null)}>Download log</button></Panel></>}
+    {page===pages[1] && <><CapturePanel channels={channels}/>{sourcePanel}{cards}<Panel title="Operations log"><EventLog entries={log}/><button onClick={()=>api.downloadLog(null)}>Download log</button></Panel></>}
     {page===pages[2] && <Panel title="Latest fingerprint features">{channels.map(c=><details key={c.channel_id} open><summary>{c.label} · {c.status}</summary>{Object.entries(c.features || {}).map(([key,v])=><div key={key} className="qdline">{key}<code>{Number(v).toFixed(3)}</code></div>)}</details>)}</Panel>}
     {page===pages[3] && <><IntelligencePanel channels={channels}/><AttackersPanel/><BlockList/></>}
     {page===pages[4] && <><IncidentList incidents={incidents}/><HoneypotPanel/></>}
@@ -139,7 +140,6 @@ function GlobalModeControl({ channels }) {
     ['simulated', 'Simulated',         'Synthetic Gaussian baseline + 4 attack classes'],
     ['dataset',   'Quantum dataset',   'Physics-grounded photon-detector replay'],
     ['cicids',    'CICIDS-2017',       'Network IDS benchmark, 5 attack classes'],
-    ['pcap',      'Live PCAP',         'Real network capture (requires sudo)'],
     ['anu_qrng',  'ANU QRNG · live',   'Real quantum random numbers from ANU API'],
     ['bb84',      'BB84 · Quantum KD', 'BB84 protocol with QBER eavesdropper detection'],
   ]
@@ -176,5 +176,6 @@ function GlobalModeControl({ channels }) {
     </div>
   )
 }
+
 
 

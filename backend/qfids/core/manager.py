@@ -186,7 +186,7 @@ class Channel:
         return self.incident_ids[0] if self.incident_ids else None
 
     # ── Mode switching ────────────────────────────────────────────────────
-    def switch_mode(self, mode: str) -> tuple[bool, str]:
+    def switch_mode(self, mode: str, interface: Optional[str] = None) -> tuple[bool, str]:
         """
         Switch between simulated, pcap, and dataset noise sources.
 
@@ -200,22 +200,15 @@ class Channel:
             return False, f"unknown mode: {mode}"
 
         if mode == MODE_PCAP:
-            if not _scapy_available:
-                return False, (
-                    "scapy not installed — run "
-                    "`pip install scapy` to enable pcap mode"
-                )
-            # Lazily start the pcap source on first switch
-            if self.pcap_source is None:
-                self.pcap_source = PcapNoiseSource(
-                    channel_id=self.channel_id,
-                    interface=default_interface(),
-                    bpf_filter=self.bpf_filter,
-                )
-            if not self.pcap_source.available:
-                return False, (
-                    f"pcap source unavailable: {self.pcap_source.last_error}"
-                )
+            if not interface:
+                return False, "Choose an authorized interface in Live Monitoring."
+            if self.attacks or self.incident_ids:
+                return False, "Wait for the active response to finish."
+            source = PcapNoiseSource(self.channel_id, interface, self.bpf_filter)
+            if not source.available:
+                return False, source.last_error or "Capture unavailable"
+            self.pcap_source = source
+            self._last_capture_count = 0
 
         elif mode == MODE_DATASET:
             if self.dataset_source is None:
@@ -258,6 +251,9 @@ class Channel:
                     pulses_per_window=200,
                 )
 
+        if self.mode == MODE_PCAP and self.pcap_source:
+            self.pcap_source.stop()
+            self.pcap_source = None
         self.mode = mode
         # Re-fingerprint detector against new source
         self._retrain_detector_bulk()
@@ -387,6 +383,13 @@ class Channel:
           - if TERMINATED: produce no live data (flat zero)
           - if REAUTH: short period of clean baseline regeneration
         """
+        if self.mode == MODE_PCAP:
+            source = self.pcap_source
+            count = source.packet_count if source else 0
+            if not source or not source.available or count == self._last_capture_count:
+                status = "CAPTURE_ERROR" if not source or not source.available else "AWAITING_PACKETS"
+                return self._snapshot(self.history[-1] if self.history else 0.0, 0.0, status, {})
+            self._last_capture_count = count
         self.samples_seen += 1
 
         # --- Gather a sample appropriate to current state ---
@@ -447,30 +450,7 @@ class Channel:
         # the state machine — the response engine never fires without an
         # attack source IP to block.
         #
-        # PCAP MODE: when the detector flags an anomaly, identify the most
-        # prolific source IP from real packet traffic and append an
-        # AttackState. This is real-data attack detection: the IP+port that
-        # gets blocked is whatever was actually pumping traffic on the wire.
-        if (
-            self.state == "ACTIVE"
-            and not self.attacks
-            and self.mode == MODE_PCAP
-            and self.pcap_source is not None
-            and self.pcap_source.available
-            and cls.status == "ATTACK"
-        ):
-            attacker = self.pcap_source.recent_attacker()
-            if attacker is not None:
-                ip, port = attacker
-                self.attacks.append(AttackState(
-                    attack_type="pcap-anomaly",
-                    intensity=1.0,
-                    attacker_ip=ip,
-                    attacker_port=port,
-                    started_at=time.time(),
-                    ramp_per_tick=0.0,
-                ))
-
+        # Live capture is observational. An anomaly score never identifies a host for blocking.
         # DATASET MODE: when we cross into a labelled attack segment, we
         # synthesize an AttackState using the segment label so the response
         # engine fires on real-physics-grounded attack data. This is the
@@ -659,6 +639,8 @@ class Channel:
         right now (terminated/learning/reauth), or this exact (ip, port)
         is already attacking it. Otherwise the new attack is appended.
         """
+        if self.mode == MODE_PCAP:
+            return False
         # Reject duplicates from the same source
         for a in self.attacks:
             if a.attacker_ip == attacker_ip and a.attacker_port == attacker_port:
@@ -913,3 +895,4 @@ class ChannelManager:
         self.event_log.clear()
         self.blocklist.clear()
         self._log({"level": "info", "message": "Full system reset."})
+
