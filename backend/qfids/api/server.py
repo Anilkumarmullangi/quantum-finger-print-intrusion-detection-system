@@ -1675,3 +1675,28 @@ async def ws_stream(ws: WebSocket):
         pass
     finally:
         manager.unsubscribe(queue)
+
+# Offline dataset evaluation, isolated from live channel configuration.
+from qfids.core import flow_evaluation
+from fastapi import Query
+import csv as _csv
+
+
+@app.post("/api/datasets/evaluate")
+async def evaluate_dataset(seed: int = Query(42, ge=0, le=4294967295),
+                           file: Optional[UploadFile] = File(None)):
+    if file is None:
+        raw = flow_evaluation.SAMPLE.read_bytes()
+        name = flow_evaluation.SAMPLE.name
+    else:
+        try:
+            name = (file.filename or "").replace("\\", "/").split("/")[-1]
+            if not name.lower().endswith(".csv"):
+                raise HTTPException(422, "Choose a .csv file.")
+            raw = await file.read(flow_evaluation.MAX_BYTES + 1)
+        finally:
+            await file.close()
+    try:
+        return await asyncio.to_thread(flow_evaluation.evaluate, raw, name, seed)
+    except (ValueError, _csv.Error) as exc:
+        raise HTTPException(422, str(exc)) from exc

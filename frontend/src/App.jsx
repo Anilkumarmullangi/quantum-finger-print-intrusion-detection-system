@@ -15,6 +15,7 @@ import IntelligencePanel from './components/IntelligencePanel'
 import IntroSequence from './components/IntroSequence'
 import { QFIDSMark, QFIDSWordmark } from './components/Logo'
 
+import DatasetExperiment from './components/DatasetExperiment'
 import CapturePanel from './components/CapturePanel'
 import './workspace.css'
 
@@ -53,7 +54,7 @@ export default function App() {
     {page===pages[3] && <><IntelligencePanel channels={channels}/><AttackersPanel/><BlockList/></>}
     {page===pages[4] && <><IncidentList incidents={incidents}/><HoneypotPanel/></>}
     {page===pages[5] && <><p>BB84 and the four-qubit circuit run as software simulations. The custom cipher is experimental.</p><HQNNPanel/></>}
-    {page===pages[6] && <><p>The bundled network flows and photon counts are generated samples. Select a replay source to inspect its channel measurements.</p>{sourcePanel}{cards}</>}
+    {page===pages[6] && <><DatasetExperiment/><p>The bundled network flows and photon counts are generated samples. Select a replay source to inspect its channel measurements.</p>{sourcePanel}{cards}</>}
     {page===pages[7] && <Panel title="Workspace controls"><ThemeToggle theme={theme} onToggle={toggle}/><button disabled={!ready} onClick={async()=>{if(window.confirm('Clear incidents, application blocks and reset all channels?'))try{await api.resetAll()}catch(e){setError(e.message)}}}>Reset session</button></Panel>}
     {selected && <ChannelDetail channel={channels.find(c=>c.channel_id===selected)} incidents={incidents} onClose={()=>select(null)}/>}
   </main></div>
@@ -176,6 +177,7 @@ function GlobalModeControl({ channels }) {
     </div>
   )
 }
+
 
 
 
