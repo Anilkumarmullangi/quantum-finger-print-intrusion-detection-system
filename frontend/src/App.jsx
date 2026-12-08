@@ -15,245 +15,48 @@ import IntelligencePanel from './components/IntelligencePanel'
 import IntroSequence from './components/IntroSequence'
 import { QFIDSMark, QFIDSWordmark } from './components/Logo'
 
-export default function App() {
-  const { connected, channels, globalState, log, incidents } = useLiveStream()
-  const { theme, toggle: toggleTheme } = useTheme()
-  const [tab, setTab] = useState('incidents')
-  const [resetting, setResetting] = useState(false)
-  const [logSince, setLogSince] = useState('')
-  const [selectedChannelId, setSelectedChannelId] = useState(null)
+import './workspace.css'
 
-  // ── Intro: show once per browser session ──────────────────
-  const [showIntro, setShowIntro] = useState(() => {
-    try { return !sessionStorage.getItem('qfids_intro_seen') } catch { return true }
-  })
-  const handleIntroDone = useCallback(() => {
-    try { sessionStorage.setItem('qfids_intro_seen', '1') } catch {}
-    setShowIntro(false)
-  }, [])
-
-  const anyAttack = channels.some(c => c.state === 'UNDER_ATTACK' || c.status === 'ATTACK')
-  const anySuspicious = channels.some(c => c.status === 'SUSPICIOUS')
-
-  let pillClass = ''
-  let pillText = 'ALL CHANNELS NOMINAL'
-  if (anyAttack) {
-    pillClass = 'danger'
-    pillText = `${globalState.active_incidents} ACTIVE INCIDENT${globalState.active_incidents !== 1 ? 'S' : ''}`
-  } else if (anySuspicious) {
-    pillClass = 'warn'
-    pillText = 'ELEVATED MONITORING'
-  }
-
-  const fullReset = async () => {
-    if (!window.confirm('Reset every channel, clear blocklist and incidents?')) return
-    setResetting(true)
-    try { await api.resetAll() } catch {}
-    setResetting(false)
-  }
-
-  const channelsOnline = channels.filter(c => c.state !== 'TERMINATED').length
-  const totalAttacks = channels.reduce((acc, c) => acc + (c.attacks ? c.attacks.length : 0), 0)
-
-  return (
-    <>
-      {showIntro && <IntroSequence onComplete={handleIntroDone} />}
-
-      <div className="app">
-        <div className="topbar">
-          <div className="brand">
-            <QFIDSMark size={36} />
-            <div className="brand-text">
-              <QFIDSWordmark size={24} />
-              <div className="brand-tagline">Quantum-Native Intrusion Defence · Detect · Divert · Encrypt</div>
-            </div>
-          </div>
-          <div className="topbar-status">
-            <div className={`status-pill ${pillClass}`}>
-              <span className="dot" />
-              <span>{pillText}</span>
-            </div>
-            <div className="status-pill">
-              <span className={`conn-dot ${connected ? '' : 'off'}`} />
-              <span>{connected ? 'Stream live · 5 Hz' : 'Reconnecting…'}</span>
-            </div>
-            <GlobalModeControl channels={channels} />
-            <button className="btn tiny" onClick={fullReset} disabled={resetting}>
-              {resetting ? 'Resetting…' : '↺ Reset'}
-            </button>
-            <button className="btn tiny" onClick={() => setShowIntro(true)} title="Replay intro">▶ Intro</button>
-            <ThemeToggle theme={theme} onToggle={toggleTheme} />
-          </div>
-        </div>
-
-        <div className="metrics">
-          <div className="metric">
-            <div className="k">Channels online</div>
-            <div className="v">
-              {channelsOnline}
-              <span style={{ color: 'var(--text-3)', fontSize: 18, fontFamily: 'Space Mono', marginLeft: 6, fontWeight: 500 }}>
-                / {channels.length || 4}
-              </span>
-            </div>
-          </div>
-          <div className="metric">
-            <div className="k">Active incidents</div>
-            <div className="v" style={{ color: globalState.active_incidents > 0 ? 'var(--danger)' : 'var(--text-0)' }}>
-              {globalState.active_incidents}
-            </div>
-            <div className="sub">{totalAttacks} concurrent attacker{totalAttacks !== 1 ? 's' : ''}</div>
-          </div>
-          <div className="metric">
-            <div className="k">Total incidents</div>
-            <div className="v mono">{globalState.total_incidents}</div>
-          </div>
-          <div className="metric">
-            <div className="k">Blocked IPs</div>
-            <div className="v mono" style={{ color: globalState.blocked_ips > 0 ? 'var(--amber)' : 'var(--text-0)' }}>
-              {globalState.blocked_ips}
-            </div>
-            <div className="sub">enforced via firewall middleware</div>
-          </div>
-        </div>
-
-        <div className="main-grid">
-          <div className="column">
-            <div className="panel">
-              <div className="panel-hd">
-                <div>
-                  <div className="eyebrow">Live channel monitor</div>
-                  <div className="title">Channels under fingerprint surveillance</div>
-                </div>
-                <div className="eyebrow mono">
-                  isolation forest · 30-sample window · {channels.length || 0} channels
-                </div>
-              </div>
-              <div className="channel-grid">
-                {channels.length === 0 && (
-                  <div className="blocklist-empty" style={{ gridColumn: '1 / -1' }}>Connecting to stream…</div>
-                )}
-                {channels.map(ch => <ChannelCard key={ch.channel_id} channel={ch} onSelect={setSelectedChannelId} />)}
-              </div>
-            </div>
-
-            <div className="panel">
-              <div className="panel-hd">
-                <div>
-                  <div className="eyebrow">Real-time events</div>
-                  <div className="title">Operations log</div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div className="eyebrow mono">{log.length} entries</div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                    <input type="datetime-local" value={logSince} onChange={e => setLogSince(e.target.value)}
-                      style={{ fontSize: 10, fontFamily: 'Space Mono', background: 'var(--bg-2)', border: '1px solid var(--border)', color: 'var(--text-1)', borderRadius: 3, padding: '2px 5px' }} />
-                    <button className="btn tiny" onClick={() => {
-                      const since = logSince ? new Date(logSince).getTime() / 1000 : null
-                      api.downloadLog(since)
-                    }}>↓ Download log</button>
-                  </div>
-                </div>
-              </div>
-              <EventLog entries={log} />
-            </div>
-
-            <HQNNPanel />
-            <IntelligencePanel channels={channels} />
-          </div>
-
-          <div className="column">
-            <div className="panel">
-              <div className="tabs">
-                <div className={`tab ${tab === 'incidents' ? 'active' : ''}`} onClick={() => setTab('incidents')}>Incidents</div>
-                <div className={`tab ${tab === 'attackers' ? 'active' : ''}`} onClick={() => setTab('attackers')}>Attackers</div>
-                <div className={`tab ${tab === 'blocklist' ? 'active' : ''}`} onClick={() => setTab('blocklist')}>Blocklist</div>
-                <div className={`tab ${tab === 'honeypot' ? 'active' : ''}`} onClick={() => setTab('honeypot')}>Honeypot</div>
-              </div>
-              {tab === 'incidents' && <IncidentList incidents={incidents} />}
-              {tab === 'attackers' && <AttackersPanel />}
-              {tab === 'blocklist' && <BlockList />}
-              {tab === 'honeypot' && <HoneypotPanel />}
-            </div>
-
-            <div className="panel">
-              <div className="panel-hd">
-                <div>
-                  <div className="eyebrow">Pipeline</div>
-                  <div className="title">Detection → Response</div>
-                </div>
-              </div>
-              <div className="panel-bd" style={{ fontSize: 13, lineHeight: 1.7, color: 'var(--text-1)' }}>
-                <p style={{ margin: '0 0 10px' }}>
-                  Each channel learns a physical-layer fingerprint, then a per-channel{' '}
-                  <span className="mono" style={{ color: 'var(--primary)' }}>IsolationForest</span>{' '}
-                  scores every 30-sample window against that baseline.
-                </p>
-                <p style={{ margin: '0 0 10px' }}>
-                  When the score crosses{' '}<span className="mono" style={{ color: 'var(--danger)' }}>0.65</span>,
-                  the response engine fires four asynchronous steps: terminate, re-authenticate,
-                  reroute to honeypot, alert.
-                </p>
-                <div style={{
-                  marginTop: 12, padding: '12px 14px',
-                  background: 'rgba(255,0,170,0.06)',
-                  border: '1px solid rgba(255,0,170,0.25)',
-                  borderRadius: 3,
-                }}>
-                  <div style={{
-                    fontFamily: 'Space Mono, monospace', fontSize: 9.5,
-                    color: 'var(--magenta)', letterSpacing: '0.14em',
-                    fontWeight: 700, marginBottom: 6, textTransform: 'uppercase',
-                  }}>⬢ Layer 4 — Data Protection (HQNN)</div>
-                  <p style={{ margin: 0, fontSize: 12, color: 'var(--text-2)', lineHeight: 1.6 }}>
-                    Even if all three prior defences fail, payload data is encrypted
-                    with keystream from a 4-qubit hybrid quantum neural network.
-                    Key material is derived from the BB84 sifted key. Tampering
-                    is caught by HMAC-SHA256. See the HQNN panel for the live demo.
-                  </p>
-                </div>
-
-                <div style={{
-                  marginTop: 12, padding: '12px 14px',
-                  background: 'rgba(0,221,255,0.06)',
-                  border: '1px solid rgba(0,221,255,0.25)',
-                  borderRadius: 3,
-                }}>
-                  <div style={{
-                    fontFamily: 'Space Mono, monospace', fontSize: 9.5,
-                    color: 'var(--primary)', letterSpacing: '0.14em',
-                    fontWeight: 700, marginBottom: 6, textTransform: 'uppercase',
-                  }}>⬢ Why we catch UNKNOWN attacks</div>
-                  <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--text-2)', lineHeight: 1.6 }}>
-                    We use <b style={{ color: 'var(--text-1)' }}>anomaly detection</b>, not
-                    signature matching. The model is trained only on what <b style={{ color: 'var(--text-1)' }}>normal
-                    traffic</b> looks like — it never learns specific attack patterns.
-                    Anything that deviates from the learned baseline is flagged,
-                    so a brand-new attack never seen in any dataset is still caught
-                    because it still looks abnormal.
-                  </p>
-                  <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-3)', lineHeight: 1.6 }}>
-                    Signature tools (Snort, Suricata) can only catch attacks already
-                    in their rule list. Ours flags the unfamiliar — the dataset just
-                    teaches it the shape of "normal," not a list of attacks.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {selectedChannelId && (
-        <ChannelDetail
-          channel={channels.find(c => c.channel_id === selectedChannelId)}
-          incidents={incidents}
-          onClose={() => setSelectedChannelId(null)}
-        />
-      )}
-    </>
-  )
+const pages = ['Overview','Live Monitoring','Fingerprint Analysis','Threat Detection','Incident Management','Quantum Security','Dataset & Experiments','System Settings']
+const sources = {simulated:'Simulated traffic', dataset:'Simulated photon replay', cicids:'CICIDS-format replay', bb84:'BB84 simulation', pcap:'Network capture', pcap_file:'Capture file replay', anu_qrng:'ANU randomness source'}
+function Panel({title,children}) {
+  return <section className="surface"><h2>{title}</h2>{children}</section>
 }
-
+function Signal({values}) {
+  const v = values.filter(Number.isFinite)
+  if (v.length < 2) return <span>Awaiting samples</span>
+  const low = Math.min(...v), span = Math.max(...v)-low
+  const points = v.map((n,i)=>[i*300/(v.length-1),span ? 40-36*(n-low)/span : 22].join(',')).join(' ')
+  return <svg viewBox="0 0 300 44" preserveAspectRatio="none" role="img" aria-label={'Recent signal, range '+low.toFixed(2)+' to '+Math.max(...v).toFixed(2)}><polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke"/></svg>
+}
+export default function App() {
+  const {connected,channels,globalState,log,incidents}=useLiveStream()
+  const {theme,toggle}=useTheme()
+  const [page,go]=useState(pages[0])
+  const [selected,select]=useState(null)
+  const [error,setError]=useState('')
+  const ready=connected && channels.length>0
+  const modeNames=[...new Set(channels.map(c=>sources[c.mode] || c.mode))]
+  const cards=<div className="channel-grid">{channels.map(c=><ChannelCard key={c.channel_id} channel={c} onSelect={select}/>)}</div>
+  const sourcePanel=<Panel title="Monitoring sources">{channels.map(c=><div className="qdline" key={c.channel_id}><strong>{c.label}</strong><span>{sources[c.mode] || c.mode}</span></div>)}<GlobalModeControl channels={channels}/></Panel>
+  return <div className="station"><aside><div className="identity"><QFIDSMark size={32}/> QF-IDS</div><nav aria-label="Workspace">{pages.map(n=><button key={n} aria-current={n===page?'page':undefined} onClick={()=>{go(n);setError('')}}>{n}</button>)}</nav></aside><main>
+    <header><span>QF-IDS / Workspace</span><strong className={ready?'live':''}>{ready?'● Stream live':connected?'Awaiting telemetry':'Stream offline · reconnecting'}</strong></header>
+    <h1>{page}</h1>
+    {!ready && <p role="status">{channels.length?'Showing the last received samples.':'Waiting for the first channel snapshot from the backend.'}</p>}
+    {error && <p role="alert">{error}</p>}
+    {page===pages[0] && <><p className="source-caption">{modeNames.join(' · ') || 'Monitoring source pending'}</p><div className="metrics-row">{[['Monitored channels',channels.length],['Active incidents',globalState.active_incidents],['Total incidents',globalState.total_incidents],['Application blocks',globalState.blocked_ips]].map(([k,v])=><div key={k}><small>{k}</small><b>{ready?v:'—'}</b></div>)}</div>
+    <Panel title="Channel activity"><p>Recent source samples · each trace uses its own scale</p>{channels.map(c=><button className="trace" key={c.channel_id} onClick={()=>select(c.channel_id)}><strong>{c.label}</strong><Signal values={c.history || []}/><span>{c.status}</span></button>)}</Panel>
+    <div className="overview-pair"><Panel title="Recent incidents">{incidents.length?<IncidentList incidents={incidents.slice(0,3)}/>:<p>{ready?'No incidents recorded this session.':'Awaiting incident data.'}</p>}<button onClick={()=>go(pages[4])}>Open incident history →</button></Panel><Panel title="System health"><div className="qdline">Telemetry service <strong>{ready?'Receiving samples':'Waiting'}</strong></div><div className="qdline">Channels under alert <strong>{ready?channels.filter(c=>c.status==='ATTACK').length:'—'}</strong></div><button onClick={()=>go(pages[1])}>Inspect live channels →</button></Panel></div></>}
+    {page===pages[1] && <>{sourcePanel}{cards}<Panel title="Operations log"><EventLog entries={log}/><button onClick={()=>api.downloadLog(null)}>Download log</button></Panel></>}
+    {page===pages[2] && <Panel title="Latest fingerprint features">{channels.map(c=><details key={c.channel_id} open><summary>{c.label} · {c.status}</summary>{Object.entries(c.features || {}).map(([key,v])=><div key={key} className="qdline">{key}<code>{Number(v).toFixed(3)}</code></div>)}</details>)}</Panel>}
+    {page===pages[3] && <><IntelligencePanel channels={channels}/><AttackersPanel/><BlockList/></>}
+    {page===pages[4] && <><IncidentList incidents={incidents}/><HoneypotPanel/></>}
+    {page===pages[5] && <><p>BB84 and the four-qubit circuit run as software simulations. The custom cipher is experimental.</p><HQNNPanel/></>}
+    {page===pages[6] && <><p>The bundled network flows and photon counts are generated samples. Select a replay source to inspect its channel measurements.</p>{sourcePanel}{cards}</>}
+    {page===pages[7] && <Panel title="Workspace controls"><ThemeToggle theme={theme} onToggle={toggle}/><button disabled={!ready} onClick={async()=>{if(window.confirm('Clear incidents, application blocks and reset all channels?'))try{await api.resetAll()}catch(e){setError(e.message)}}}>Reset session</button></Panel>}
+    {selected && <ChannelDetail channel={channels.find(c=>c.channel_id===selected)} incidents={incidents} onClose={()=>select(null)}/>}
+  </main></div>
+}
 function ThemeToggle({ theme, onToggle }) {
   const isDark = theme === 'dark'
   return (
@@ -273,6 +76,7 @@ function ThemeToggle({ theme, onToggle }) {
 }
 
 function GlobalModeControl({ channels }) {
+  const [failure, setFailure] = useState('')
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(false)
   const triggerRef = useRef(null)
@@ -326,8 +130,8 @@ function GlobalModeControl({ channels }) {
   const switchAll = async (mode) => {
     setBusy(true)
     try {
-      await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) })
-    } catch {}
+      setFailure(''); const reply = await fetch('/api/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }) })
+    const data = await reply.json(); if (!reply.ok || Object.values(data.results || {}).some(r => !r.ok)) throw new Error('Source unavailable on one or more channels.') } catch (e) { setFailure(e.message) }
     setBusy(false); setOpen(false)
   }
 
@@ -343,7 +147,7 @@ function GlobalModeControl({ channels }) {
   return (
     <div className="status-pill" style={{ position: 'relative' }}>
       <span style={{ fontSize: 9, color: 'var(--text-3)', letterSpacing: '0.12em', fontWeight: 600 }}>ALL · SOURCE</span>
-      <span className="mono" style={{ marginLeft: 4 }}>{summary}</span>
+      {failure && <span role="alert">{failure}</span>}<span className="mono" style={{ marginLeft: 4 }}>{summary}</span>
       <button
         ref={triggerRef}
         className="btn tiny"
@@ -372,4 +176,5 @@ function GlobalModeControl({ channels }) {
     </div>
   )
 }
+
 

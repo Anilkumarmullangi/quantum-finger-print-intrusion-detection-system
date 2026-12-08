@@ -1,0 +1,78 @@
+# System architecture
+backend/run.py starts Uvicorn. main.py re-exports the FastAPI application in qfids/api/server.py. Its lifespan starts ChannelManager. Each of four channels owns a sample source, a rolling window, a detector and response state.
+
+## Data path
+A source emits a scalar per tick. The detector extracts mean, variance, standard deviation, skewness, kurtosis, range and interquartile range over 30 samples. Each channel trains an Isolation Forest on non-overlapping baseline windows. It rescales the raw score and assigns SAFE, SUSPICIOUS or ATTACK. The score is not a probability.
+
+Simulated mode generates noise. Dataset mode replays modeled photon counts. CICIDS mode combines rates, flags, packet size and direction into one scalar. PCAP mode uses Scapy in a background thread to measure arrival timing. Offline replay reads a capture with rdpcap. ANU mode consumes randomness through an external service. BB84 mode simulates basis selection, sifting and sampled bit errors, producing one QBER value per batch. An incident can require both an anomalous score and QBER above 0.11.
+
+## Clients and response
+React receives init, tick, log and incident_step messages through /ws and polls /api/incidents. Vite proxies /api, /ws and /honeypot to port 8000. ChannelCard and ChannelDetail display telemetry. IncidentList, EventLog, BlockList, AttackersPanel, HoneypotPanel, HQNNPanel and IntelligencePanel present specialized views. The backend separately serves /portal and /attacker.
+
+The response engine schedules channel termination, reauthentication, honeypot activation and incident closure. Its controls update application state. The blocklist middleware applies to honeypot routes. The HQNN module simulates a four-qubit circuit for an experimental keystream. Firebase optionally backs customer identity and profiles. Operational state lives in process memory.
+
+## Registered routes
+
+- @app.get("/")
+- @app.get("/portal")
+- @app.get("/api/channels")
+- @app.get("/api/incidents")
+- @app.get("/api/blocklist")
+- @app.post("/api/blocklist/remove")
+- @app.post("/api/attack")
+- @app.get("/api/log/download")
+- @app.post("/api/reset/{channel_id}")
+- @app.post("/api/reset")
+- @app.post("/api/mode/{channel_id}")
+- @app.post("/api/mode")
+- @app.get("/api/sources/health")
+- @app.post("/api/bb84/eve/{channel_id}")
+- @app.post("/api/pcap/upload/{channel_id}")
+- @app.post("/api/hqnn/encrypt")
+- @app.post("/api/hqnn/decrypt")
+- @app.get("/api/hqnn/stats")
+- @app.get("/api/hqnn/self-test")
+- @app.post("/api/hqnn/deep-encrypt")
+- @app.post("/api/hqnn/deep-decrypt")
+- @app.get("/api/hqnn/depth-report")
+- @app.get("/api/hqnn/avalanche")
+- @app.get("/api/hqnn/deep-self-test")
+- @app.get("/honeypot/serve")
+- @app.get("/api/honeypot/quantum-decoy")
+- @app.get("/api/honeypot/entropy-stats")
+- @app.post("/api/honeypot/deception/serve")
+- @app.get("/api/honeypot/deception/intel/{attacker_ip}")
+- @app.get("/api/honeypot/deception/overview")
+- @app.get("/api/honeypot/environment")
+- @app.get("/api/honeypot/deception/walkthrough")
+- @app.get("/api/hqnn/rotation-stats")
+- @app.post("/api/hqnn/rotate-key")
+- @app.post("/api/hqnn/encrypt-rotating")
+- @app.post("/api/hqnn/decrypt-rotating")
+- @app.get("/api/intelligence/correlation")
+- @app.get("/api/intelligence/hardening")
+- @app.post("/api/intelligence/run-hardening")
+- @app.get("/api/intelligence/mitre")
+- @app.get("/api/intelligence/posture/{channel_id}")
+- @app.get("/api/intelligence/explain/{channel_id}")
+- @app.get("/api/intelligence/snapshot")
+- @app.get("/api/defenses/overview")
+- @app.get("/api/defenses/self-test")
+- @app.post("/api/defenses/decoy-state")
+- @app.post("/api/defenses/authenticate")
+- @app.get("/api/channels/{channel_id}")
+- @app.get("/api/portal/config")
+- @app.get("/api/portal/plans")
+- @app.post("/api/portal/login")
+- @app.get("/api/portal/available-channels")
+- @app.post("/api/portal/register")
+- @app.get("/api/portal/me")
+- @app.get("/api/portal/channels")
+- @app.get("/api/portal/channels/{channel_id}")
+- @app.get("/api/portal/summary")
+- @app.get("/api/attacker/whoami")
+- @app.get("/api/attacker/status")
+- @app.post("/api/attacker/honeypot-explore")
+- @app.get("/api/attackers")
+- @app.get("/attacker")
+- @app.websocket("/ws")
