@@ -28,7 +28,7 @@ export default function HQNNPanel() {
     <div className="panel">
       <div className="panel-hd">
         <div>
-          <div className="eyebrow">Layer 4 · Data protection</div>
+          <div className="eyebrow">Classical circuit simulation</div>
           <div className="title">HQNN · Hybrid Quantum Neural Network</div>
         </div>
         <div className="eyebrow mono" style={{ fontSize: 9 }}>
@@ -38,7 +38,7 @@ export default function HQNNPanel() {
 
       <div className="hqnn-tabs">
         <button className={`hqnn-tab ${view === 'encrypt' ? 'active' : ''}`} onClick={() => setView('encrypt')}>
-          ⬢ Live encryption
+          Experimental cipher
         </button>
         <button className={`hqnn-tab ${view === 'circuit' ? 'active' : ''}`} onClick={() => setView('circuit')}>
           ◈ Circuit diagram
@@ -235,14 +235,7 @@ function EncryptDemo() {
       {err && <div className="hqnn-error">{err}</div>}
 
       <div className="hqnn-explainer">
-        <div className="hqnn-explainer-title">Why this is the 4th layer</div>
-        Even if an attacker bypasses the IsolationForest detector, escapes the
-        honeypot, and evades the IP blocklist, the data payload itself is encrypted
-        with keystream derived from a <code>4-qubit, 2-layer</code> parameterized quantum
-        circuit. The 16 rotation angles (RY+RZ) are derived from the
-        <code> BB84 sifted key</code> via SHA-256, then mixed through CNOT
-        entangling gates. Recovering plaintext requires the BB84 key —
-        not a classical computational problem.
+        <div className="hqnn-explainer-title">Circuit model</div>Four simulated qubits encode four input values. Two layers of rotations and CNOT gates produce four Pauli-Z expectations. Key-derived angles drive this experimental construction.
       </div>
     </div>
   )
@@ -469,11 +462,7 @@ function StatsView({ stats }) {
             {busy ? 'Rotating…' : '✦ Force key rotation now'}
           </button>
           <div className="hqnn-rot-explain">
-            After {rotation.rotate_every} encryptions the current quantum key is securely
-            destroyed (memory-overwritten) and a fresh BB84 session generates a new key.
-            Past ciphertexts cannot be decrypted with newer keys → <strong>forward secrecy</strong>.
-            This is the strongest cryptographic guarantee — even if a future quantum computer
-            recovers one session's key, past sessions remain confidential.
+            The demo rotates its local key after {rotation.rotate_every} encryptions.
           </div>
         </div>
       )}
@@ -507,14 +496,7 @@ function StatsView({ stats }) {
       </div>
 
       <div className="hqnn-stats-section">
-        <div className="hqnn-stats-title">◈ SECURITY PROPERTIES</div>
-        <ul className="hqnn-props">
-          <li><strong>Confidentiality</strong> — HQNN-CTR keystream XOR with plaintext. Recovering keystream requires the 16-dim quantum parameter vector.</li>
-          <li><strong>Integrity</strong> — HMAC-SHA256 over (nonce ‖ ciphertext) with BB84-derived MAC key. Single-bit tampering detected with negligible false-accept probability.</li>
-          <li><strong>Key freshness</strong> — Every encryption uses a fresh 16-byte nonce. Identical plaintexts yield different ciphertexts.</li>
-          <li><strong>Quantum dependence</strong> — Weight derivation is one-way via SHA-256. Ciphertext reveals nothing about the BB84 sifted key.</li>
-          <li><strong>Forward security</strong> — Compromise of one session's BB84 key does not compromise prior or future sessions.</li>
-        </ul>
+        <div className="hqnn-stats-title">Circuit checks</div><ul><li>Round-trip, wrong-key and tamper checks exercise this software model.</li></ul>
       </div>
     </div>
   )

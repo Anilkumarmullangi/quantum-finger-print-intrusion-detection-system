@@ -1799,3 +1799,22 @@ async def evaluate_dataset(seed: int = Query(42, ge=0, le=4294967295),
         return await asyncio.to_thread(flow_evaluation.evaluate, raw, name, seed)
     except (ValueError, _csv.Error) as exc:
         raise HTTPException(422, str(exc)) from exc
+
+class QuantumExperiment(BaseModel):
+    seed: int = Field(42, ge=0, le=4294967295)
+    pulses: int = Field(1000, ge=1, le=10000)
+    noise: float = Field(0.015, ge=0, le=0.5)
+    interception: float = Field(1.0, ge=0, le=1)
+
+
+@app.post("/api/quantum/experiment")
+def quantum_experiment(body: QuantumExperiment):
+    from qfids.core.bb84 import BB84Channel
+    channel = BB84Channel("experiment", seed=body.seed)
+    channel.BASIS_MISALIGNMENT = body.noise
+    stats = channel.run_window(body.pulses, body.interception)
+    return {"settings": body.model_dump(), "sent": stats.n_pulses_sent,
+            "received": stats.n_received, "sifted": stats.n_sifted,
+            "revealed": stats.n_sample_size, "errors": stats.n_errors_sampled,
+            "qber": stats.qber, "loss": channel.CHANNEL_LOSS,
+            "efficiency": channel.DETECTOR_EFF, "dark_count": channel.DARK_COUNT_PROB}

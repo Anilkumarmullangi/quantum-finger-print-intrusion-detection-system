@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 import zlib
+import math
 import asyncio
 import random
 import time
@@ -302,7 +303,7 @@ class Channel:
             clean_qbers = [self.bb84_source.sample()
                            for _ in range(self.AUTOFIT_BASELINE * 30 + 50)]
             self.bb84_source.set_eve_fraction(saved_eve)
-            clean = _np.array(clean_qbers)
+            clean = _np.asarray([q for q in clean_qbers if _np.isfinite(q)])
         else:
             clean = _np.array([
                 self.generator.sample()
@@ -395,6 +396,9 @@ class Channel:
         else:
             sample, attacking_now = self._next_sample_multi()
 
+        if not math.isfinite(sample):
+            self.detector.window.clear()
+            return self._snapshot(None, 0.0, 'NO_MEASUREMENT', {})
         self.history.append(sample)
         self.attack_history.append(attacking_now)
 

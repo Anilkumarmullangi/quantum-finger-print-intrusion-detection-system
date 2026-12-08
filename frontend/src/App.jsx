@@ -10,6 +10,7 @@ import BlockList from './components/BlockList'
 import AttackersPanel from './components/AttackersPanel'
 import EventLog from './components/EventLog'
 import HoneypotPanel from './components/HoneypotPanel'
+import QuantumExperiment from './components/QuantumExperiment'
 import HQNNPanel from './components/HQNNPanel'
 import IntelligencePanel from './components/IntelligencePanel'
 import IntroSequence from './components/IntroSequence'
@@ -54,7 +55,7 @@ export default function App() {
     {page===pages[2] && <Panel title="Latest fingerprint features">{channels.map(c=><details key={c.channel_id} open><summary>{c.label} · {c.status}</summary><p>{Object.keys(c.features || {}).length ? <>Anomaly score {c.score.toFixed(3)} · Warning {c.thresholds?.warning} · Alert {c.thresholds?.alert}<br/>{c.reasons?.join(" · ") || "No individual feature exceeds one baseline standard deviation."}</> : "Awaiting a complete scored window."}</p>{Object.entries(c.features || {}).map(([key,v])=><div key={key} className="qdline">{key}<code>{Number(v).toFixed(3)}</code></div>)}</details>)}</Panel>}
     {page===pages[3] && <><IntelligencePanel channels={channels}/><AttackersPanel/><BlockList/></>}
     {page===pages[4] && <><IncidentList incidents={incidents}/><AuditTrail/><HoneypotPanel/></>}
-    {page===pages[5] && <><p>BB84 and the four-qubit circuit run as software simulations. The custom cipher is experimental.</p><HQNNPanel/></>}
+    {page===pages[5] && <><p>BB84 and the four-qubit circuit run as software simulations. The custom cipher is experimental.</p><QuantumExperiment/><HQNNPanel/></>}
     {page===pages[6] && <><DatasetExperiment/><p>The bundled network flows and photon counts are generated samples. Select a replay source to inspect its channel measurements.</p>{sourcePanel}{cards}</>}
     {page===pages[7] && <Panel title="Workspace controls"><ThemeToggle theme={theme} onToggle={toggle}/><button disabled={!ready} onClick={async()=>{if(window.confirm('Clear incidents, application blocks and reset all channels?'))try{await api.resetAll()}catch(e){setError(e.message)}}}>Reset session</button></Panel>}
     {selected && <ChannelDetail channel={channels.find(c=>c.channel_id===selected)} incidents={incidents} onClose={()=>select(null)}/>}
@@ -178,6 +179,7 @@ function GlobalModeControl({ channels }) {
     </div>
   )
 }
+
 
 
 

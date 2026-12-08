@@ -77,7 +77,7 @@ class BB84RunStats:
     n_sifted:          int           # bases matched
     n_errors_sampled:  int           # disagreements in publicly-revealed sample
     n_sample_size:     int           # size of revealed sample
-    qber:              float         # n_errors / n_sample
+    qber:              Optional[float]         # n_errors / n_sample
     eve_present:       bool          # ground truth for evaluation
     eve_fraction:      float         # fraction of photons Eve intercepts
     timestamp:         float
@@ -127,31 +127,25 @@ class BB84Channel:
         """
         # 1. Possible Eve interception (intercept-resend attack)
         eve_acts = self.rng.random() < eve_fraction
+        prepared_basis, prepared_bit = alice_basis, alice_bit
         if eve_acts:
-            eve_basis = int(self.rng.integers(0, 2))
-            if eve_basis != alice_basis:
-                # Eve measured in wrong basis → state is now random in
-                # the *new* basis. When Bob later measures in alice_basis,
-                # the result is random.
-                effective_bit = int(self.rng.integers(0, 2))
-            else:
-                effective_bit = alice_bit
-        else:
-            effective_bit = alice_bit
+            prepared_basis = int(self.rng.integers(0, 2))
+            if prepared_basis != alice_basis:
+                prepared_bit = int(self.rng.integers(0, 2))
 
         # 2. Channel loss + detector inefficiency
         survive_prob = (1 - self.CHANNEL_LOSS) * self.DETECTOR_EFF
-        if self.rng.random() > survive_prob:
+        if self.rng.random() >= survive_prob:
             # photon lost. But a dark count may still produce a click.
             if self.rng.random() < self.DARK_COUNT_PROB:
                 return True, int(self.rng.integers(0, 2))
             return False, None
 
         # 3. Bob measures using the bob_basis chosen at the protocol level
-        if bob_basis == alice_basis:
+        if bob_basis == prepared_basis:
             # Same basis as Alice → Bob gets effective_bit, with possible
             # basis-misalignment error (real-system optical imperfection)
-            bit = effective_bit
+            bit = prepared_bit
             if self.rng.random() < self.BASIS_MISALIGNMENT:
                 bit ^= 1
         else:
@@ -174,6 +168,8 @@ class BB84Channel:
         sifted key, sample `sample_fraction` of it for QBER estimation,
         and return the statistics.
         """
+        if n_pulses < 1 or not 0 <= eve_fraction <= 1 or not 0 < sample_fraction <= 1:
+            raise ValueError('Invalid pulse count, interception or sample fraction')
         # 1. Alice's random bits and bases
         alice_bits   = self.rng.integers(0, 2, n_pulses)
         alice_bases  = self.rng.integers(0, 2, n_pulses)
@@ -205,7 +201,7 @@ class BB84Channel:
                 n_sifted=n_sifted,
                 n_errors_sampled=0,
                 n_sample_size=0,
-                qber=0.0,
+                qber=None,
                 eve_present=eve_fraction > 0,
                 eve_fraction=eve_fraction,
                 timestamp=time.time(),
@@ -246,12 +242,12 @@ class BB84Channel:
     def health(self) -> dict:
         with self._lock:
             hist = list(self.history)
-        recent_qber = [s.qber for s in hist[-30:]]
+        recent_qber = [s.qber for s in hist[-30:] if s.qber is not None]
         return {
             "channel_id":       self.channel_id,
             "windows_run":      len(hist),
-            "recent_qber_mean": float(np.mean(recent_qber)) if recent_qber else 0.0,
-            "recent_qber_max":  float(np.max(recent_qber)) if recent_qber else 0.0,
+            "recent_qber_mean": float(np.mean(recent_qber)) if recent_qber else None,
+            "recent_qber_max":  float(np.max(recent_qber)) if recent_qber else None,
             "qber_threshold":   self.QBER_THRESHOLD,
             "baseline_loss":    self.CHANNEL_LOSS,
             "dark_count_prob":  self.DARK_COUNT_PROB,
@@ -261,18 +257,6 @@ class BB84Channel:
 
 
 # ─────────────────────────────────────────────────────────────────────────
-# THEORETICAL RESULTS FOR REFERENCE
-# ─────────────────────────────────────────────────────────────────────────
-# Expected QBER under intercept-resend with Eve intercepting fraction f:
-#
-#     QBER ≈ baseline_qber + 0.25 * f
-#
-# where baseline_qber ≈ 0.5 * DARK_COUNT_PROB + BASIS_MISALIGNMENT
-# (the floor due to detector noise and optical imperfection).
-#
-# Full intercept (f=1.0) gives QBER ≈ 25-27% in our parameters.
-# QBER > 11% triggers the BB84 abort condition.
-def expected_qber(eve_fraction: float,
-                  baseline: float = 0.024) -> float:
-    """The theoretical QBER for a given eavesdropper coverage."""
-    return baseline + 0.25 * eve_fraction
+def expected_qber(eve_fraction: float, baseline: float = 0.0) -> float:
+    """Sifted error probability with independent symmetric baseline errors."""
+    return baseline + (1 - 2 * baseline) * eve_fraction / 4

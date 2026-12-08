@@ -91,7 +91,7 @@ class BB84QKDSource:
             self._total_windows += 1
         # QBER is naturally in [0, 1]. The detector trained on clean
         # data (mean ~0.02) will flag anything above the threshold.
-        return float(stats.qber)
+        return float(stats.qber) if stats.qber is not None else float('nan')
 
     # ── introspection ────────────────────────────────────────────────
     def current_segment(self) -> dict:

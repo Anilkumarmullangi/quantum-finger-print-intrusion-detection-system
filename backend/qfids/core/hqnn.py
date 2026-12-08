@@ -737,17 +737,11 @@ def encryption_depth_report() -> dict:
         "combiner": "((plaintext XOR quantum) + classical) mod 256 — non-commuting mix",
         "integrity": "HMAC-SHA256 over (nonce || salt || ciphertext)",
         "key_schedule": "per-message sub-key from epoch key + 128-bit salt",
-        "forward_secrecy": "epoch key rotates every 50 messages; old keys wiped",
-        "effective_key_space_bits": 200,         # BB84 sifted key length
+        "forward_secrecy": "Rotation demonstration only; forward secrecy unverified",
+        "effective_key_space_bits": None,         # BB84 sifted key length
         "quantum_state_space": f"2^{N_QUBITS} = {2**N_QUBITS} complex amplitudes",
         "gates_per_block": N_LAYERS * (2 * N_QUBITS + N_QUBITS),  # rot + entangle
-        "why_strong": (
-            "An attacker must simultaneously (a) recover the quantum circuit "
-            "parameters — which requires the BB84 key, protected by physics — and "
-            "(b) break the HKDF classical layer. Forward secrecy means past traffic "
-            "stays safe even if a current key leaks. This defeats harvest-now-"
-            "decrypt-later."
-        ),
+        "why_strong": "Experimental classical circuit simulation. Cryptographic strength has not been established.",
     }
 
 
