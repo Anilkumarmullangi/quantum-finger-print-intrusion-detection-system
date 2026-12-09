@@ -1,9 +1,12 @@
 # Windows installation
 
-Use Python 3.12, Node.js 24 with npm, and Windows PowerShell. From a fresh checkout run:
+Use Git, Python 3.12 with the `py` launcher, Node.js 24 with npm, and Windows PowerShell.
+
+## Install from a fresh clone
 
 ~~~powershell
-Set-Location 'C:\Users\mulla\Downloads\Quantum-Fingerprint-Intrusion-Detection'
+git clone --branch final-mentor-release https://github.com/Anilkumarmullangi/quantum-finger-print-intrusion-detection-system.git
+Set-Location quantum-finger-print-intrusion-detection-system
 py -3.12 -m venv backend\venv
 .\backend\venv\Scripts\python.exe -m pip install -r backend\requirements.txt httpx
 Push-Location frontend
@@ -11,23 +14,26 @@ npm ci
 Pop-Location
 ~~~
 
-For an existing installation reuse the project virtual environment. Start the backend in the first terminal. At the prompt enter a secret of at least 24 characters for first startup, or use the existing operator credential.
+If you already have a checkout, open PowerShell at its repository root and reuse the existing virtual environment. HTTPX is used by the integration tests and Windows rehearsal.
+
+## Start the local application
+
+Open two PowerShell terminals at the repository root.
+
+**Terminal 1 · Backend**
 
 ~~~powershell
-Set-Location 'C:\Users\mulla\Downloads\Quantum-Fingerprint-Intrusion-Detection\backend'
-$env:QFIDS_OPERATOR_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Operator key' -AsSecureString)).Password
-.\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+.\start_backend.ps1
 ~~~
 
-In a second terminal start the dashboard and open the address printed by Vite.
+At the masked prompt, choose an operator key of at least 24 characters for a new workspace. For an existing workspace, use its current operator password.
+
+**Terminal 2 · Frontend**
 
 ~~~powershell
-Set-Location 'C:\Users\mulla\Downloads\Quantum-Fingerprint-Intrusion-Detection\frontend'
-npm run dev -- --host 127.0.0.1
+.\start_frontend.ps1
 ~~~
 
-Port 5173 is the default. Keep both terminals open. Stop each with Ctrl+C. The operator password verifier and incident history survive restart. See [operator storage and recovery](OPERATOR_GUIDE.md).
+Open `http://127.0.0.1:5173` and sign in. The backend uses port 8000 by default. If that port is occupied, start the backend with `.\start_backend.ps1 -Port 8001` and the frontend with `.\start_frontend.ps1 -BackendPort 8001`.
 
-## Local release startup
-
-From the repository root run `.\start_backend.ps1` and `.\start_frontend.ps1` in separate PowerShell terminals. Use Ctrl+C to stop each. See [mentor demonstration](MENTOR_DEMO_READINESS.md).
+Stop each service with **Ctrl+C** in its terminal. The operator password verifier and incident history survive restart when the backend uses the same database. [Operator storage and recovery](OPERATOR_GUIDE.md) · [Mentor demonstration](MENTOR_DEMO_READINESS.md)

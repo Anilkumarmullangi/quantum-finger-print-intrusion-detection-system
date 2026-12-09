@@ -2,23 +2,20 @@
 
 ## Before the panel arrives
 
-Use the integrated checkout below. Install once using [the installation guide](../INSTALLATION.md). In terminal A create a fresh, isolated demo database path for this rehearsal. Keep terminal A open through the restart; its environment holds the database path and bootstrap credential.
+Complete the [installation guide](../INSTALLATION.md), then open terminals A and B at the repository root. In terminal A, set a fresh SQLite database path for the rehearsal and launch the backend. The launcher prompts for a demo operator key of at least 24 characters. Keep terminal A open so its database path is available for the restart.
 
 ~~~powershell
-Set-Location 'C:\Users\mulla\Downloads\Quantum-Fingerprint-Intrusion-Detection\backend'
 $env:QFIDS_DB_PATH = Join-Path $env:LOCALAPPDATA ("QFIDS\viva-" + [guid]::NewGuid() + ".sqlite3")
-$env:QFIDS_OPERATOR_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Choose a demo key of at least 24 characters' -AsSecureString)).Password
-.\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+.\start_backend.ps1
 ~~~
 
 In terminal B:
 
 ~~~powershell
-Set-Location 'C:\Users\mulla\Downloads\Quantum-Fingerprint-Intrusion-Detection\frontend'
-npm run dev -- --host 127.0.0.1
+.\start_frontend.ps1
 ~~~
 
-Open the 127.0.0.1 address printed by Vite. Use a third PowerShell terminal C for the local scenario. Its session cookie is independent of the browser login.
+Open `http://127.0.0.1:5173` and sign in with the demo operator key. Use a third PowerShell terminal C for the local scenario. Its session cookie is independent of the browser login.
 
 ## Rehearsal clock
 
@@ -30,7 +27,7 @@ Open the 127.0.0.1 address printed by Vite. Use a third PowerShell terminal C fo
 | 3:00–4:00 | Use terminal C commands below | Explain that replace changes a local software generator. The documentation-range IP identifies the scenario. |
 | 4:00–5:15 | Open Fingerprint Analysis and Live Monitoring | Read the actual score, threshold and feature departures; a rolling window needs observations. |
 | 5:15–6:30 | Open Incident Management | Find the 192.0.2.8 incident, write down its ID and choose Mark investigated. Show its recorded action. |
-| 6:30–7:45 | In terminal A press Ctrl+C, wait for shutdown, rerun only the Uvicorn line | Wait for reconnection, reopen the same ID and verify the investigation. Starting a new database would invalidate this demonstration. |
+| 6:30–7:45 | In terminal A press Ctrl+C, wait for shutdown, rerun only `.\start_backend.ps1` | Wait for reconnection, reopen the same ID and verify the investigation. Keep the original `QFIDS_DB_PATH` so the same database reopens. |
 | 7:45–9:00 | Dataset & Experiments, bundled sample, seed 42 | Read actual counts. Expected on the recorded software stack: 420 train, 810 test, 630 TP, 11 FP. Explain 11/180 benign flows flagged. |
 | 9:00–10:45 | Quantum Security → BB84 experiment | Use seed 42, 1000 pulses, noise 0.015. Compare interception 0 and 1. Read errors/revealed directly. Optional: export and reopen using the same separate passphrase of at least 12 characters. |
 | 10:45–12:00 | Set channel A to BB84 mode, then open the HQNN panel | Enter a harmless message such as “viva demo”. Show ciphertext and recovered text, then enable the tamper checkbox and show rejection. Explain that each encryption starts a private simulated exchange. The separate seeded BB84 report supplies statistics only. |
