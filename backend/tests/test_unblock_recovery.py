@@ -32,7 +32,6 @@ class UnblockEndpointTests(unittest.IsolatedAsyncioTestCase):
                     ip, "ch-a", "mitm",
                     blocked=True, reason="hard-blocked"
                 )
-                test_blocklist.add(ip, "Operator test block")
 
                 with patch.object(server, "blocklist", test_blocklist), \
                      patch.object(server._attackers, "get_registry",

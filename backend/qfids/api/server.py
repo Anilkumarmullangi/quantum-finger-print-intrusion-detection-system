@@ -342,16 +342,22 @@ class UnblockBody(BaseModel):
 
 @app.post("/api/blocklist/remove")
 async def remove_block(body: UnblockBody):
-    ok = blocklist.remove(body.ip)
-    if not ok:
-        raise HTTPException(status_code=404, detail="ip not in blocklist")
+    removed = blocklist.remove(body.ip)
 
+    # Recover stale attacker state even when the IP was already absent
+    # from the persistent blocklist.
     registry = _attackers.get_registry()
     attacker = registry.get(body.ip)
-    if attacker is not None and attacker.status == "BLOCKED":
+    status_cleared = attacker is not None and attacker.status == "BLOCKED"
+    if status_cleared:
         registry.set_status(body.ip, "CLEAR")
 
-    return {"ok": True, "ip": body.ip}
+    return {
+        "ok": True,
+        "ip": body.ip,
+        "removed": removed,
+        "status_cleared": status_cleared,
+    }
 
 
 # ── Attack injection (called by the separate ATTACKER CONSOLE) ────────────
