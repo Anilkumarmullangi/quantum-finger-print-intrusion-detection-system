@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from qfids.core import storage
 from qfids.core.blocklist import Blocklist
+from qfids.core.attackers import AttackerRegistry
 
 
 class BlocklistPersistenceTests(unittest.TestCase):
@@ -77,3 +78,31 @@ class BlocklistPersistenceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class AttackerUnblockTests(unittest.TestCase):
+    def setUp(self):
+        self.registry = AttackerRegistry()
+        self.ip = "198.51.100.7"
+        self.attacker = self.registry.identify(self.ip)
+        self.registry.set_status(self.ip, "BLOCKED")
+        self.registry.record_attempt(
+            self.ip, "ch-a", "mitm", blocked=True, reason="hard-blocked"
+        )
+
+    def test_unblock_status_can_be_cleared_without_losing_history(self):
+        self.registry.set_status(self.ip, "CLEAR")
+
+        attacker = self.registry.get(self.ip)
+        self.assertEqual(attacker.status, "CLEAR")
+        self.assertEqual(len(attacker.attempts), 1)
+        self.assertEqual(attacker.blocked_count, 1)
+
+    def test_other_attacker_status_is_unchanged(self):
+        other_ip = "203.0.113.42"
+        self.registry.identify(other_ip)
+        self.registry.set_status(other_ip, "BLOCKED")
+
+        self.registry.set_status(self.ip, "CLEAR")
+
+        self.assertEqual(self.registry.get(self.ip).status, "CLEAR")
+        self.assertEqual(self.registry.get(other_ip).status, "BLOCKED")

@@ -345,6 +345,12 @@ async def remove_block(body: UnblockBody):
     ok = blocklist.remove(body.ip)
     if not ok:
         raise HTTPException(status_code=404, detail="ip not in blocklist")
+
+    registry = _attackers.get_registry()
+    attacker = registry.get(body.ip)
+    if attacker is not None and attacker.status == "BLOCKED":
+        registry.set_status(body.ip, "CLEAR")
+
     return {"ok": True, "ip": body.ip}
 
 
