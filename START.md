@@ -1,68 +1,19 @@
-# Quantum Fingerprint Intrusion Detection System — How to Run
+# Start QF-IDS on Windows
 
-## Backend
+Follow the [Windows installation guide](INSTALLATION.md) to install Python and npm dependencies. From the repository root, open two PowerShell terminals.
 
-Open a terminal, go into the `backend` folder:
+**Terminal 1 · Backend**
 
-```
-cd qfids\backend
-```
+~~~powershell
+.\start_backend.ps1
+~~~
 
-Activate your virtual environment (if you have one):
+The backend listens on loopback port 8000 by default. At first startup, choose an operator key of at least 24 characters. On later startups, use the password already set for that workspace.
 
-```
-venv\Scripts\activate        ← Windows
-source venv/bin/activate     ← Mac/Linux
-```
+**Terminal 2 · Frontend**
 
-Install dependencies (first time only):
+~~~powershell
+.\start_frontend.ps1
+~~~
 
-```
-pip install -r requirements.txt
-```
-
-Start the server — pick **one** of these:
-
-```
-python run.py                            ← easiest, just double-click or run this
-uvicorn main:app --reload                ← hot-reload (code changes apply instantly)
-uvicorn qfids.api.server:app --reload  ← alternative
-```
-
-> ❌ **DO NOT** run `uvicorn app.main:app` — that path does not exist and will crash.
-
-The API will be available at: **http://localhost:8000**
-
----
-
-## Frontend
-
-Open a second terminal, go into the `frontend` folder:
-
-```
-cd qfids\frontend
-```
-
-Install dependencies (first time only):
-
-```
-npm install
-```
-
-Start the dev server:
-
-```
-npm run dev
-```
-
-Open your browser at: **http://localhost:5173**
-
----
-
-## Quick check
-
-Once both are running, visit http://localhost:8000 — you should see:
-
-```json
-{"service":"QF-IDS","version":"2.0.0","channels":["ch-alpha","ch-beta","ch-gamma","ch-delta"]}
-```
+Open the dashboard at `http://127.0.0.1:5173` and sign in. Press **Ctrl+C** in each terminal to stop the services. For a walkthrough that uses a separate persistent demo database, see the [mentor demonstration guide](MENTOR_DEMO_READINESS.md).

@@ -1,40 +1,67 @@
-__pycache__/
-*.pyc
-node_modules/
-dist/
-.venv/
-*.egg-info/
-
-# Firebase service-account secret — never commit
-backend/firebase-service-account.json
-backend/serviceAccountKey.json
-
-
-# Secrets
+# Local environment and credentials
 .env
 .env.*
+!.env.example
 firebase-service-account.json
 serviceAccountKey.json
 firebase-adminsdk*.json
+/backend/credentials.json
+/.secrets/
+/backend/.secrets/
+private-key.pem
+private_key.pem
+*.key
+*.p12
+*.pfx
 
 # Python
 __pycache__/
 *.py[cod]
+*.egg-info/
 .venv/
 venv/
+.pytest_cache/
 
-# Node
+# Coverage
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+/frontend/coverage/
+
+# Node and Vite
 node_modules/
+dist/
+/frontend/.vite/
 
-# IDE
-.vscode/
-.idea/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Databases
+# Databases and SQLite sidecars
 *.sqlite
 *.sqlite3
 *.db
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Local packet captures
+*.pcap
+*.pcapng
+/backend/pcap_uploads/
+/backend/qfids_pcaps/
+
+# Local temporary generated files
+/.tmp/
+/backend/.tmp/
+/frontend/.tmp/
+*.tmp
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

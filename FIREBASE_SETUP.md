@@ -1,139 +1,35 @@
-# Connecting QF-IDS Customer Portal to Firebase
+# QF-IDS customer portal authentication
 
-This makes customer accounts **persist** — they survive page refreshes *and*
-server restarts — using **Firebase Authentication** (email + password) for login
-and **Cloud Firestore** for storing each customer's profile (company, plan,
-channels).
+## Local SQLite mode
 
-> If you skip this entirely, the portal still works in **legacy mode**
-> (email-only login, accounts kept in memory and lost on restart). The demo
-> accounts keep working. You only need the steps below to get persistence.
+Firebase is optional. When Firebase is inactive on the backend, the customer portal uses local SQLite accounts. Register with an email and a password of at least 12 characters, then sign in with both. SQLite stores a salted scrypt password verifier and the digest of the one-hour bearer session token. Signing out revokes the local token. Account profiles and unexpired sessions can survive backend restart when the same database is used.
 
----
+The Windows default database is `%LOCALAPPDATA%\QFIDS\workspace.sqlite3`. Set `QFIDS_DB_PATH` before starting the backend to use a different database. Operator sign-in is separate from customer authentication and uses the local operator account even when Firebase is enabled. [Operator guide](OPERATOR_GUIDE.md)
 
-## How it works (architecture)
+## Optional Firebase mode
 
-```
-Browser (customer-portal)                 FastAPI backend                 Firebase
-─────────────────────────                 ───────────────                 ────────
-1. Sign up / sign in  ───────────────────────────────────────────────▶  Firebase Auth
-   (email + password)                                                    (verifies password,
-                          ◀──────────── returns ID token (JWT) ──────────  returns token)
-2. POST /api/portal/register  ──▶  verifies token with Admin SDK
-   { id_token, company, plan }       writes profile  ──────────────────▶  Firestore
-                                                                          (customers/{uid})
-3. GET /api/portal/me  ─────────▶  verifies token, reads profile  ◀─────  Firestore
-   Authorization: Bearer <token>
-```
+In Firebase mode, the browser signs in with Firebase Authentication using email and password. It supplies the ID token to FastAPI. The backend verifies the token through the Firebase Admin SDK and loads the associated Firestore profile under `customers/{uid}`. Customer profiles include company, plan and assigned channels. Customer routes use the Firebase ID token as a bearer token. When Firebase restores a signed-in user, the portal calls `user.getIdToken()`, which may return a cached valid token, and verifies it through `GET /api/portal/me`. Dashboard requests reuse the stored token. A 401 from the channel or summary endpoint triggers sign-out.
 
-Passwords are handled entirely by Firebase — the backend never sees them.
-The backend is the source of truth for **which channels** a customer owns.
+The backend advertises the active provider through `GET /api/portal/config`. If it reports Firebase, the browser needs valid web configuration for the same project. The local accounts and Firebase accounts use separate stores. Switching providers does not migrate accounts or profiles.
 
----
+### Configure a Firebase project you control
 
-## Part A — Firebase Console (one-time, ~5 minutes)
+1. Open the [Firebase Console](https://console.firebase.google.com/). Select or create a project, enable **Email/Password** under Authentication, and create a Cloud Firestore database.
+2. Register a Firebase web app. For your own Firebase-enabled deployment, configure `window.FIREBASE_CONFIG` in [customer-portal/index.html](customer-portal/index.html) using that project's web app settings. Verify the project ID matches the Admin SDK credentials. Keep Firestore client access restricted. This portal uses the backend Admin SDK to access customer profiles.
+3. Obtain the service-account credential for the backend. Store the JSON outside the checkout and restrict file access to the account running the service. Set `FIREBASE_CREDENTIALS` to its absolute path in the backend PowerShell terminal. The backend checks the path in `FIREBASE_CREDENTIALS`, or `GOOGLE_APPLICATION_CREDENTIALS` if the first variable is unset or empty. It then checks `backend/firebase-service-account.json` and `backend/serviceAccountKey.json`, in that order. The loader uses the first existing candidate. If Firebase initialization fails, the backend falls back to SQLite. Keeping credentials outside the checkout reduces the risk of committing them. The browser web configuration is separate from the service-account private key. Keep that private key on the server.
+4. Install dependencies using the [Windows installation guide](INSTALLATION.md), then start the backend from the repository root. This example uses a placeholder filename for the credential.
 
-1. Go to <https://console.firebase.google.com> and **Add project** (any name,
-   e.g. `qfids-demo`). Google Analytics is not needed.
+~~~powershell
+$env:FIREBASE_CREDENTIALS = 'C:\path\outside\the\checkout\service-account.json'
+.\start_backend.ps1
+~~~
 
-2. **Enable Email/Password sign-in**
-   Build → **Authentication** → **Get started** → **Sign-in method** tab →
-   click **Email/Password** → toggle **Enable** → **Save**.
+### Verify the provider and profile
 
-3. **Create the Firestore database**
-   Build → **Firestore Database** → **Create database** →
-   choose **Start in test mode** (fine for a demo / hackathon) → pick a region →
-   **Enable**.
+~~~powershell
+Invoke-RestMethod 'http://127.0.0.1:8000/api/portal/config'
+~~~
 
-   > Test mode lets reads/writes through for 30 days. For the backend this is
-   > irrelevant (the Admin SDK bypasses rules anyway), but it avoids friction.
+If the provider is `firebase`, open `http://127.0.0.1:8000/portal`, register a test account and verify its entry in **Authentication → Users** and its profile in the Firestore **customers** collection. The backend validates channel assignments. Earlier accounts may already hold some channels.
 
----
-
-## Part B — Backend credentials (Admin SDK)
-
-4. In the Console: **⚙ Project settings** → **Service accounts** tab →
-   **Generate new private key** → confirm. A `.json` file downloads.
-
-5. Rename that file to **`firebase-service-account.json`** and put it in the
-   **`backend/`** folder (next to `run.py`).
-
-   ```
-   backend/
-     run.py
-     firebase-service-account.json   ← here
-   ```
-
-   > Alternatively set an env var pointing at it:
-   > `export FIREBASE_CREDENTIALS=/path/to/key.json`
-
-6. Install the Admin SDK and start the backend:
-
-   ```
-   cd backend
-   pip install -r requirements.txt        # now includes firebase-admin
-   python run.py
-   ```
-
-   On startup you should see:
-
-   ```
-   [firebase] connected — customer accounts persist to Firestore
-   ```
-
-   If instead you see `[firebase] not active — ...`, read the message: it's
-   either the missing JSON file or `firebase-admin` not installed. The portal
-   keeps working in legacy mode until fixed.
-
----
-
-## Part C — Frontend config (Web app keys)
-
-7. In the Console: **⚙ Project settings** → **General** tab → scroll to
-   **Your apps** → click the **Web** icon `</>` → register an app (nickname
-   `qfids-portal`, no hosting needed). Firebase shows a `firebaseConfig` object.
-
-8. Open **`customer-portal/index.html`**, find the `FIREBASE_CONFIG` block near
-   the top (in the `<head>`), and paste your real values:
-
-   ```js
-   window.FIREBASE_CONFIG = {
-     apiKey: "AIza...your-key...",
-     authDomain: "qfids-demo.firebaseapp.com",
-     projectId: "qfids-demo",
-     appId: "1:1234567890:web:abc123"
-   };
-   ```
-
-   As long as `apiKey` is not the placeholder, the portal automatically switches
-   into Firebase mode: the Register and Sign-in forms now show a **Password**
-   field and use Firebase Auth.
-
-That's it. Reload `http://localhost:8000/portal`, register an account with a
-password, refresh the page, restart the server — you stay logged in and your
-account is still there.
-
----
-
-## Verifying it persisted
-
-- Firebase Console → **Authentication → Users**: your new email appears.
-- Firebase Console → **Firestore → Data → `customers`**: a document keyed by the
-  user's UID holds `company`, `plan`, `channels`, etc.
-
----
-
-## Notes & gotchas
-
-- **Channels still come from the backend.** A new customer starts with whatever
-  channels you assign at registration. The four demo channels (`ch-a`..`ch-d`)
-  may already be taken by seeded/earlier accounts.
-- **"Add customer" while logged in** (Firebase mode) creates the new user on a
-  temporary secondary Firebase app, so your own admin session is *not* replaced.
-- **Tokens expire after ~1 hour.** The portal refreshes them automatically via
-  Firebase's `onAuthStateChanged` / `getIdToken`, so you won't get logged out.
-- **Don't commit `firebase-service-account.json`** to a public repo — it's a
-  secret. (`.gitignore` already ignores it.)
-- **Production rules**: before going live, lock Firestore rules down. For this
-  project the backend Admin SDK is the only writer, so you can set client rules
-  to deny all and still have the app work.
+If the provider is `sqlite` when you expected Firebase, inspect the backend startup message, the Admin SDK installation and the service-account path. If Firebase is active but browser sign-in fails, verify that the web configuration and the backend credential belong to the same Firebase project. For a local demonstration, use the [standard Windows startup](START.md).

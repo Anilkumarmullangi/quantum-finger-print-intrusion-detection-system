@@ -1,5 +1,5 @@
 # System architecture
-backend/run.py starts Uvicorn. main.py re-exports the FastAPI application in qfids/api/server.py. Its lifespan starts ChannelManager. Each of four channels owns a sample source, a rolling window, a detector and response state.
+On Windows, [start_backend.ps1](start_backend.ps1) starts Uvicorn on loopback using `main:app`. The `backend/main.py` entry point re-exports the FastAPI application in `backend/qfids/api/server.py`. [start_frontend.ps1](start_frontend.ps1) starts Vite in a separate terminal. Its lifespan starts ChannelManager. Each of four channels owns a sample source, a rolling window, a detector and response state.
 
 ## Data path
 A source emits a scalar per tick. The detector extracts mean, variance, standard deviation, skewness, kurtosis, range and interquartile range over 30 samples. Each channel trains an Isolation Forest on non-overlapping baseline windows. It rescales the raw score and assigns SAFE, SUSPICIOUS or ATTACK. The score is not a probability.
