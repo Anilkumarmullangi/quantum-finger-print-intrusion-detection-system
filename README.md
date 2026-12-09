@@ -99,7 +99,11 @@ backend/
 frontend/src/          React views, telemetry hook and browser report encryption
 customer-portal/       Separate customer-facing HTML client
 research/              Evaluation script, measured JSON and report chart
-screenshots/           Archived interface captures
+docs/images/           Current dashboard screenshots
+archive/upstream/
+  screenshots/         Original interface captures
+  documentation/       Original presentation and code guide
+  tools/               Historical standalone utility
 VIVA_PREPARATION/      Architecture, algorithms and mentor walkthrough
 start_backend.ps1      Windows loopback API launcher
 start_frontend.ps1     Windows Vite launcher
@@ -150,6 +154,8 @@ Operator login uses a one-hour HttpOnly, SameSite Strict session cookie. SQLite 
 | Quantum Security | BB84 experiment, encrypted report export and HQNN circuit demonstration |
 | Dataset & Experiments | CSV evaluation, saved results and replay controls |
 | System Settings | Theme and workspace reset controls |
+
+[Archived upstream materials](archive/README.md)
 
 ## Screenshots
 
