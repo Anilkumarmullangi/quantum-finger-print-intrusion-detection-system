@@ -41,8 +41,34 @@ class Blocklist:
     def __init__(self):
         self._entries: dict[str, BlockEntry] = {}
         self._lock = threading.Lock()
+        self._storage = None
         # IPs we never block, even on attack (loopback, the dashboard itself)
         self._allowlist = {"127.0.0.1", "::1", "localhost"}
+
+    def set_storage(self, storage):
+        """Attach the SQLite storage module after database initialization."""
+        with self._lock:
+            self._storage = storage
+
+    def restore(self, entries):
+        """Restore validated entries without writing them back to storage."""
+        restored = {}
+        for item in entries:
+            try:
+                ip = item["ip"]
+                if not controlled_address(ip):
+                    continue
+                restored[ip] = BlockEntry(
+                    ip=ip,
+                    reason=str(item["reason"]),
+                    added_at=float(item["added_at"]),
+                    incident_id=item.get("incident_id"),
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
+
+        with self._lock:
+            self._entries.update(restored)
 
     def is_blocked(self, ip: str) -> bool:
         if ip in self._allowlist:
@@ -54,16 +80,22 @@ class Blocklist:
         if not controlled_address(ip):
             return
         with self._lock:
-            self._entries[ip] = BlockEntry(
+            entry = BlockEntry(
                 ip=ip,
                 reason=reason,
                 added_at=time.time(),
                 incident_id=incident_id,
             )
+            if self._storage is not None:
+                self._storage.save("blocklist", entry.to_dict(), ip)
+            self._entries[ip] = entry
 
     def remove(self, ip: str) -> bool:
         with self._lock:
-            return self._entries.pop(ip, None) is not None
+            if self._storage is not None:
+                self._storage.delete("blocklist", ip)
+            existed = self._entries.pop(ip, None) is not None
+            return existed
 
     def all(self) -> list[dict]:
         with self._lock:
@@ -71,4 +103,6 @@ class Blocklist:
 
     def clear(self):
         with self._lock:
+            if self._storage is not None:
+                self._storage.clear_kind("blocklist")
             self._entries.clear()

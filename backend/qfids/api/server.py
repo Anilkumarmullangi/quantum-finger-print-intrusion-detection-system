@@ -31,7 +31,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from qfids.core import Blocklist, ChannelManager
+from qfids.core import Blocklist, ChannelManager, storage
 
 
 # ── Globals ───────────────────────────────────────────────────────────────
@@ -42,6 +42,8 @@ manager = ChannelManager(blocklist)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     storage.initialize()
+    blocklist.set_storage(storage)
+    blocklist.restore(storage.history("blocklist", -1))
     from qfids.core.response import Incident
     for item in reversed(storage.history("incident",-1)):
         incident = Incident(**item)
@@ -121,7 +123,7 @@ async def enforce_blocklist(request: Request, call_next):
     return await call_next(request)
 
 
-from qfids.core import storage, operator_access as ops
+from qfids.core import operator_access as ops
 from qfids.core.blocklist import controlled_address
 from typing import Literal
 

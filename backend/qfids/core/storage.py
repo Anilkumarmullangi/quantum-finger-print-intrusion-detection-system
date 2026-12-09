@@ -93,6 +93,25 @@ def save(kind,body,key=None):
         db.execute("INSERT INTO records(kind,key,body) VALUES(?,?,?) ON CONFLICT(kind,key) DO UPDATE SET body=excluded.body",(kind,key,json.dumps(body,allow_nan=False)))
 
 
+
+def delete(kind, key):
+    with database() as db:
+        cursor = db.execute(
+            "DELETE FROM records WHERE kind=? AND key=?",
+            (kind, key),
+        )
+        return cursor.rowcount > 0
+
+
+def clear_kind(kind):
+    with database() as db:
+        cursor = db.execute(
+            "DELETE FROM records WHERE kind=?",
+            (kind,),
+        )
+        return cursor.rowcount
+
+
 def history(kind,limit=1000):
     with database() as db:
         return [json.loads(r[0]) for r in db.execute("SELECT body FROM records WHERE kind=? ORDER BY id DESC LIMIT ?",(kind,limit))]
