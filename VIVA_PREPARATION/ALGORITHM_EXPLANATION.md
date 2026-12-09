@@ -1,0 +1,13 @@
+# From traffic to a decision
+
+**Three meanings of “feature”.** Live packet capture computes timing summaries of observed packets. CICIDS-format replay already has flow records; it combines log packet-rate and byte-rate ratios (weights 0.6 and 0.4), SYN presence, direction imbalance, length and timing terms into one intensity. The offline evaluator takes seven existing CSV columns directly: duration, forward and backward packet counts, bytes/s, packets/s and the two directional mean packet lengths. Its row-level results do not measure live packet classification.
+
+**Rolling fingerprint.** Keep the latest 30 scalar observations in a bounded deque. Each new value evicts the oldest after warm-up. For samples x, μ = Σx/n, variance = Σ(x−μ)²/n and standard deviation σ = √variance. Skewness uses the standardized third moment; excess kurtosis uses the standardized fourth moment minus three. Range = max−min; IQR = percentile₇₅−percentile₂₅. Near-flat windows use zero for skewness and kurtosis. A nonfinite incoming observation clears the window. Training uses disjoint windows; consecutive inference windows can share 29 observations.
+
+**Forest.** Random trees partition feature space. Unusual observations often need fewer partitions to isolate. Each channel fits 120 trees on clean fingerprints. Let r be sklearn’s score_samples output, m the median training score and s its standard deviation. The implemented anomaly score is clip((m−r)/max(4s,0.1),0,1). Default SAFE is below 0.45, SUSPICIOUS starts at 0.45 and ATTACK starts at 0.65. These are configurable cutoffs on a relative scale. Explanations rank up to two feature deviations from training medians in feature standard-deviation units, provided their magnitude reaches one.
+
+**Offline separation.** After validation and deduplication, shuffle distinct benign flow rows by seed. Fit on 70% of benign rows. Test the rest plus all attack rows, using the forest’s own predict method and contamination 0.04. Labels define the clean pool and expected test outcome. They do not enter the seven numerical inputs. Repeating seeds changes the benign partition but reuses attack records.
+
+**Scoring a prediction.** TP means an actual attack raised an alert, FP means benign raised an alert, FN means an attack was missed and TN means benign stayed clear. Accuracy=(TP+TN)/N; precision=TP/(TP+FP); recall=TP/(TP+FN); F1=2TP/(2TP+FP+FN); FPR=FP/(FP+TN). For seed 42, 630 of 630 attacks were flagged, alongside 11 of 180 benign flows. Recall was 100% and FPR was 6.11%. The offline implementation returns null for an undefined ratio.
+
+See [quantum calculations and encryption](QUANTUM_MODULE_EXPLANATION.md) for the separate BB84, HQNN and AES algorithms.

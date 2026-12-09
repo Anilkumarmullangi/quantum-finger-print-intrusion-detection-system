@@ -94,6 +94,13 @@ class BB84QKDSource:
         return float(stats.qber) if stats.qber is not None else float('nan')
 
     # ── introspection ────────────────────────────────────────────────
+    def take_sifted_key(self, required_bits):
+        """Fresh private exchange; never use the reproducible monitoring RNG."""
+        with self._lock:
+            eve = self.eve_fraction
+        exchange = BB84Channel(self.channel_id)
+        return exchange.sift_for_key(4096, eve, self.sample_fraction, required_bits)
+
     def current_segment(self) -> dict:
         """For UI parity with other sources."""
         with self._lock:

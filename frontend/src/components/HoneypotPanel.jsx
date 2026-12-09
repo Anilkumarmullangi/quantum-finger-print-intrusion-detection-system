@@ -20,7 +20,7 @@ export default function HoneypotPanel() {
 
   return (
     <div style={{ padding: '14px 16px' }}>
-      <DiversionDiagram />
+      <h3>Example diversion route</h3><DiversionDiagram />
 
       <div className="hp-tabs">
         <button className={`hp-tab ${view === 'environment' ? 'active' : ''}`} onClick={() => setView('environment')}>
@@ -92,25 +92,12 @@ function DiversionDiagram() {
 }
 
 function VirtualEnvironmentView({ callerIP }) {
-  const [packets, setPackets] = useState(0)
-  const [keystrokes, setKeystrokes] = useState(0)
-  const [commands, setCommands] = useState(0)
-
-  useEffect(() => {
-    const iv = setInterval(() => {
-      setPackets(p => p + Math.floor(Math.random() * 4) + 1)
-      if (Math.random() > 0.5) setKeystrokes(k => k + Math.floor(Math.random() * 8) + 1)
-      if (Math.random() > 0.85) setCommands(c => c + 1)
-    }, 800)
-    return () => clearInterval(iv)
-  }, [])
-
   return (
     <div className="ve-container">
       <div className="ve-banner">
         <span className="ve-banner-dot" />
         <span className="ve-banner-text">
-          ATTACKER ACTIVELY ENGAGED IN VIRTUAL SANDBOX · LIVE MONITORING
+          Example decoy session
         </span>
       </div>
 
@@ -119,7 +106,7 @@ function VirtualEnvironmentView({ callerIP }) {
           <div className="ve-vm-title">
             <span className="ve-vm-icon">⬢</span> honeypot-vm-03.isolated.local
           </div>
-          <span className="ve-vm-status">RUNNING · ISOLATED</span>
+          <span className="ve-vm-status">Simulated environment</span>
         </div>
 
         <div className="ve-vm-bd">
@@ -138,20 +125,8 @@ function VirtualEnvironmentView({ callerIP }) {
 
           <div className="ve-stats">
             <div className="ve-stat">
-              <div className="ve-stat-k">Packets intercepted</div>
-              <div className="ve-stat-v">{packets.toLocaleString()}</div>
-            </div>
-            <div className="ve-stat">
-              <div className="ve-stat-k">Keystrokes logged</div>
-              <div className="ve-stat-v">{keystrokes.toLocaleString()}</div>
-            </div>
-            <div className="ve-stat">
-              <div className="ve-stat-k">Commands executed</div>
-              <div className="ve-stat-v">{commands}</div>
-            </div>
-            <div className="ve-stat">
-              <div className="ve-stat-k">Source IP</div>
-              <div className="ve-stat-v ve-stat-ip">{callerIP || '203.0.113.42'}</div>
+              <div className="ve-stat-k">Requesting client IP</div>
+              <div className="ve-stat-v ve-stat-ip">{callerIP || 'Unavailable'}</div>
             </div>
           </div>
         </div>
@@ -160,9 +135,7 @@ function VirtualEnvironmentView({ callerIP }) {
       </div>
 
       <div className="ve-footnote">
-        All data inside this environment is synthetic. Real credentials, tokens, and PII
-        are never present. Every keystroke and packet is logged for forensic analysis
-        while the attacker believes they have compromised a production system.
+        The terminal transcript illustrates how a decoy can respond. Recorded incident actions appear in the audit trail.
       </div>
     </div>
   )
@@ -228,7 +201,7 @@ function EnvironmentDetails({ callerIP }) {
       <div className="env-cm-list">
         <CMItem code="CM-01" name="Network isolation"     desc="VM runs in VLAN with all egress dropped at L3" />
         <CMItem code="CM-02" name="Synthetic data only"   desc="All credentials, tokens, and PII are fake — zero real assets exposed" />
-        <CMItem code="CM-03" name="Session recording"     desc="Every keystroke, packet, and syscall logged to forensics host" />
+        <CMItem code="CM-03" name="Session recording"     desc="Illustrative session recording capability" />
         <CMItem code="CM-04" name="Time-bounded sandbox"  desc="Filesystem resets periodically via overlayfs" />
         <CMItem code="CM-05" name="Throttled resources"   desc="CPU, RAM, and disk capped — attacker cannot exhaust host" />
         <CMItem code="CM-06" name="Snapshot per session"  desc="Forensic image captured on session close" />
@@ -328,11 +301,9 @@ function QuantumDecoyView() {
       <div className="qd-banner">
         <span className="qd-banner-icon">✦</span>
         <div>
-          <div className="qd-banner-title">QUANTUM-RANDOMIZED DECOY CONTENT</div>
+          <div className="qd-banner-title">Generated decoy content</div>
           <div className="qd-banner-sub">
-            Every fake credential, fake user, and fake API key is freshly
-            generated from real ANU QRNG measured photon shot noise.
-            No two sessions see the same decoys.
+            The backend generates decoy values. The entropy breakdown shows the contribution from each source.
           </div>
         </div>
       </div>
@@ -386,7 +357,7 @@ function QuantumDecoyView() {
 
       <button className="btn primary" onClick={fetchDecoy} disabled={busy}
         style={{ width: '100%', marginBottom: 12 }}>
-        {busy ? '⟳ Generating decoy with quantum entropy…' : '✦ Regenerate decoy (consume quantum entropy)'}
+        {busy ? '⟳ Generating decoy content…' : '✦ Regenerate decoy'}
       </button>
 
       {decoy && (

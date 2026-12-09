@@ -55,6 +55,33 @@ class WorkspaceTests(unittest.TestCase):
         response.raise_for_status()
         return response.json()
 
+    def test_bb84_encryption_routes(self):
+        self.post("/api/operator/login", {"key": self.key})
+        self.client.timeout = httpx.Timeout(90)
+        body = {"plaintext": "viva demo", "channel_id": "ch-a"}
+        for route in ("encrypt", "encrypt-rotating", "deep-encrypt"):
+            reply = self.client.post("/api/hqnn/"+route, json=body)
+            self.assertEqual(reply.status_code, 409)
+            self.assertIn("BB84", reply.json()["detail"])
+        self.post("/api/mode/ch-a", {"mode": "bb84"})
+        for suffix in ("", "-rotating"):
+            packet = self.post("/api/hqnn/encrypt"+suffix, body)["ciphertext_packet"]
+            self.assertEqual(set(packet), {"key_id","nonce","ciphertext","n_chunks","timestamp","mac"})
+            path = "/api/hqnn/decrypt"+suffix
+            self.assertEqual(self.post(path,packet)["plaintext"], body["plaintext"])
+            altered = bytes.fromhex(packet["ciphertext"])
+            altered = bytes([altered[0]^1])+altered[1:]
+            self.assertFalse(self.post(path,dict(packet,ciphertext=altered.hex()))["ok"])
+            self.assertEqual(self.client.post(path,json=dict(packet,channel_id="ch-b")).status_code,404)
+        self.post("/api/hqnn/rotate-key", {})
+        self.assertEqual(self.client.post(path,json=packet).status_code,404)
+        deep = self.post("/api/hqnn/deep-encrypt",body)["ciphertext"]
+        token = {"token":deep["token"]}
+        self.assertEqual(self.post("/api/hqnn/deep-decrypt",token)["plaintext"],body["plaintext"])
+        self.post("/api/operator/logout", {})
+        self.post("/api/operator/login", {"key":self.key})
+        self.assertEqual(self.client.post("/api/hqnn/deep-decrypt",json=token).status_code,404)
+
     def test_workflow(self):
         self.assertEqual(self.client.get("/api/incidents").status_code,401)
         self.assertEqual(self.client.post("/api/operator/login",json={"key":"invalid"}).status_code,401)

@@ -76,7 +76,7 @@ function EncryptDemo() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ plaintext, channel_id: 'ch-a' }),
       })
-      if (!r.ok) throw new Error(`HTTP ${r.status}`)
+      if (!r.ok) throw new Error((await r.json()).detail || `HTTP ${r.status}`)
       const j = await r.json()
       setCt(j.ciphertext_packet)
     } catch (e) { setErr(`encrypt: ${e.message}`) }
@@ -100,7 +100,7 @@ function EncryptDemo() {
       if (j.ok) {
         setRecovered({ ok: true, text: j.plaintext })
       } else {
-        setRecovered({ ok: false, error: j.error || 'unknown error' })
+        setRecovered({ ok: false, error: j.error || j.detail || 'unknown error' })
       }
     } catch (e) { setErr(`decrypt: ${e.message}`) }
     setBusy(false)
@@ -121,6 +121,7 @@ function EncryptDemo() {
 
   return (
     <div className="hqnn-encrypt">
+      <p>Set channel A to BB84 simulation using the monitoring source controls. Each encryption runs a fresh simulated exchange. Decrypt in the same operator session within ten minutes.</p>
       <div className="hqnn-flow">
         <div className="hqnn-flow-stage">
           <div className="hqnn-stage-label">① PLAINTEXT</div>
@@ -424,45 +425,13 @@ function StatsView({ stats }) {
     <div className="hqnn-stats">
       {rotation && (
         <div className="hqnn-stats-section hqnn-rotation-section">
-          <div className="hqnn-stats-title">✦ QUANTUM KEY ROTATION · FORWARD SECRECY</div>
-          <div className="hqnn-rotation-grid">
-            <div className="hqnn-rot-box">
-              <div className="hqnn-rot-k">Current generation</div>
-              <div className="hqnn-rot-v">g{String(rotation.current_gen).padStart(4, '0')}</div>
-            </div>
-            <div className="hqnn-rot-box">
-              <div className="hqnn-rot-k">Use count</div>
-              <div className="hqnn-rot-v">
-                {rotation.current_use_count}<span className="hqnn-rot-of">/{rotation.rotate_every}</span>
-              </div>
-              <div className="hqnn-rot-bar">
-                <div className="hqnn-rot-bar-fill" style={{ width: `${(rotation.current_use_count / rotation.rotate_every) * 100}%` }} />
-              </div>
-            </div>
-            <div className="hqnn-rot-box">
-              <div className="hqnn-rot-k">Total rotations</div>
-              <div className="hqnn-rot-v">{rotation.total_rotations}</div>
-            </div>
-            <div className="hqnn-rot-box">
-              <div className="hqnn-rot-k">Keys destroyed</div>
-              <div className="hqnn-rot-v">{rotation.total_keys_destroyed}</div>
-            </div>
-            <div className="hqnn-rot-box">
-              <div className="hqnn-rot-k">Photons consumed</div>
-              <div className="hqnn-rot-v hqnn-rot-glow">{rotation.total_photons_consumed?.toLocaleString()}</div>
-            </div>
-            <div className="hqnn-rot-box">
-              <div className="hqnn-rot-k">Forward secrecy</div>
-              <div className="hqnn-rot-v" style={{ color: 'var(--safe)' }}>
-                {rotation.forward_secrecy_active ? '✓ ACTIVE' : '✗ INACTIVE'}
-              </div>
-            </div>
-          </div>
+          <div className="hqnn-stats-title">Simulated BB84 key rotation</div>
+          <p>Rotating exchanges created since startup: {rotation.total_rotations}</p>
           <button className="btn tiny" onClick={forceRotate} disabled={busy} style={{ marginTop: 10 }}>
-            {busy ? 'Rotating…' : '✦ Force key rotation now'}
+            {busy ? 'Rotating…' : '✦ Retire my rotating keys'}
           </button>
           <div className="hqnn-rot-explain">
-            The demo rotates its local key after {rotation.rotate_every} encryptions.
+            Each rotating encryption receives a new key. Retiring keys ends decryption for those packets.
           </div>
         </div>
       )}

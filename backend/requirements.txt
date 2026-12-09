@@ -14,3 +14,4 @@ scapy>=2.5.0
 # Firebase (Firestore + Auth). Without it, accounts fall back to in-memory and
 # are lost on restart. See FIREBASE_SETUP.md.
 firebase-admin>=6.5.0
+cryptography>=42

@@ -1,11 +1,8 @@
 """
 Hybrid Quantum Neural Network (HQNN) for data protection.
 
-This is QF-IDS's 4th defence layer: if an attacker bypasses the IsolationForest
-detector, the honeypot, AND the blocklist, the payload they exfiltrate is still
-protected by HQNN-derived encryption. The key material is drawn from the BB84
-sifted key, so even unlimited classical compute cannot recover plaintext without
-the quantum key.
+Educational CPU simulation of a keyed circuit and authenticated cipher.
+The web service derives its demo keys from simulated BB84 exchanges.
 
 Architecture:
     plaintext ─▶ classical preprocess (chunk + normalize)
@@ -154,9 +151,7 @@ def derive_weights_from_key(quantum_key_bits: list[int], n_weights: int = N_WEIG
     cannot reconstruct the key).
     """
     if len(quantum_key_bits) < 32:
-        # Pad with zeros if BB84 produced a short sifted key (shouldn't happen
-        # under normal operation but guards against edge cases)
-        quantum_key_bits = list(quantum_key_bits) + [0] * (32 - len(quantum_key_bits))
+        raise ValueError("Insufficient key material for circuit weights.")
 
     key_bytes = bytes(int(''.join(map(str, quantum_key_bits[i:i+8])), 2)
                       for i in range(0, len(quantum_key_bits) - len(quantum_key_bits) % 8, 8))
@@ -309,7 +304,7 @@ class HQNNStats:
                 "gate_set":     ["RY", "RZ", "CNOT"],
                 "encoding":     "angle (RY on |0>)",
                 "measurement":  "Pauli-Z expectation, 4 qubits",
-                "key_source":   "BB84 sifted key → SHA-256 → rotation angles",
+                "key_source":   "Simulated BB84 sifted bits / HKDF-SHA256 / circuit angles",
             },
             "runtime": {
                 "encryptions_performed": self.encryptions_performed,
@@ -406,133 +401,6 @@ if __name__ == "__main__":
     # Run self-test if module is executed directly
     import json
     print(json.dumps(self_test(), indent=2))
-
-
-# ════════════════════════════════════════════════════════════════════
-# v2 — KEY ROTATION & FORWARD SECRECY
-# ════════════════════════════════════════════════════════════════════
-"""
-The HQNN module above is correct but uses one BB84 key for all encryptions
-in a session. For information-theoretic security we rotate the key after N
-encryptions: every N encryptions, a fresh BB84 sifted key is drawn, the old
-key is securely destroyed (overwritten in memory), and subsequent
-encryptions use the new key. Each ciphertext records the key generation
-number in its `key_id` so receivers can pick the right key from a buffered
-key tape.
-"""
-import os as _os
-import secrets
-from collections import deque
-
-# Module-level key-rotation state
-class KeyRotationState:
-    """Tracks the current epoch key + rolling history of past keys."""
-    def __init__(self, rotate_every: int = 50, history_size: int = 32):
-        self.rotate_every = rotate_every
-        self.history_size = history_size
-        self.history: deque = deque(maxlen=history_size)  # (gen, key_bits, used_count)
-        self.current_gen: int = 0
-        self.current_key: list[int] = []
-        self.current_use_count: int = 0
-        self.total_rotations: int = 0
-        self.total_keys_destroyed: int = 0
-        self.total_photons_consumed: int = 0   # symbolic: each bit = 1 photon
-        self._rng = secrets.SystemRandom()
-
-    def _new_key(self, n_bits: int = 200) -> list[int]:
-        """
-        Draw a fresh BB84-style sifted key. In production this would pull
-        from the actual BB84 channel; here we use cryptographically-strong
-        randomness as a stand-in (the API for production use is identical).
-        """
-        return [self._rng.getrandbits(1) for _ in range(n_bits)]
-
-    def rotate(self) -> int:
-        """Securely retire the current key and generate a new one. Returns new gen."""
-        if self.current_key:
-            # Destructively overwrite — wipe key bits from memory
-            for i in range(len(self.current_key)):
-                self.current_key[i] = 0
-            self.total_keys_destroyed += 1
-        self.current_gen += 1
-        self.current_key = self._new_key()
-        self.current_use_count = 0
-        self.total_rotations += 1
-        self.total_photons_consumed += len(self.current_key)
-        # Record (we keep the new one for decrypt-back-references)
-        self.history.append((self.current_gen, list(self.current_key), 0))
-        return self.current_gen
-
-    def get_or_rotate(self) -> tuple[int, list[int]]:
-        """Get current key, rotating if usage limit reached."""
-        if not self.current_key or self.current_use_count >= self.rotate_every:
-            self.rotate()
-        return self.current_gen, list(self.current_key)
-
-    def mark_used(self):
-        self.current_use_count += 1
-
-    def lookup_key(self, gen: int) -> Optional[list[int]]:
-        """Find a historical key by generation number."""
-        for g, k, _ in self.history:
-            if g == gen:
-                return list(k)
-        if gen == self.current_gen:
-            return list(self.current_key)
-        return None
-
-    def snapshot(self) -> dict:
-        return {
-            "current_gen": self.current_gen,
-            "current_use_count": self.current_use_count,
-            "rotate_every": self.rotate_every,
-            "history_buffered": len(self.history),
-            "total_rotations": self.total_rotations,
-            "total_keys_destroyed": self.total_keys_destroyed,
-            "total_photons_consumed": self.total_photons_consumed,
-            "forward_secrecy_active": self.total_rotations >= 1,
-        }
-
-
-# Module singleton — initialize with first key
-_rotator = KeyRotationState(rotate_every=50)
-_rotator.rotate()
-
-
-def encrypt_rotating(plaintext: bytes) -> tuple[HQNNCiphertext, int]:
-    """
-    Encrypt using the current rotating key. Returns (ciphertext, key_generation).
-    The generation number is embedded in key_id so decrypt can find it.
-    """
-    gen, key_bits = _rotator.get_or_rotate()
-    ct = encrypt_with_stats(plaintext, key_bits)
-    # Tag key_id with generation prefix
-    ct.key_id = f"g{gen:04d}_{ct.key_id}"
-    _rotator.mark_used()
-    return ct, gen
-
-
-def decrypt_rotating(ct: HQNNCiphertext) -> Optional[bytes]:
-    """Decrypt using the keytape — picks the right key based on ct.key_id prefix."""
-    if not ct.key_id.startswith('g'):
-        return None
-    try:
-        gen = int(ct.key_id[1:5])
-    except ValueError:
-        return None
-    key_bits = _rotator.lookup_key(gen)
-    if key_bits is None:
-        return None
-    return decrypt_with_stats(ct, key_bits)
-
-
-def get_rotation_stats() -> dict:
-    return _rotator.snapshot()
-
-
-def force_rotate() -> int:
-    """Manually trigger a key rotation (for demo)."""
-    return _rotator.rotate()
 
 
 # ════════════════════════════════════════════════════════════════════

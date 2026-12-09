@@ -52,6 +52,7 @@ cryptography without Bell's theorem. Physical Review Letters, 68(5),
 """
 from __future__ import annotations
 
+import secrets
 import math
 import threading
 import time
@@ -168,10 +169,30 @@ class BB84Channel:
         sifted key, sample `sample_fraction` of it for QBER estimation,
         and return the statistics.
         """
+        stats, _ = self._run(n_pulses, eve_fraction, sample_fraction, for_key=False)
+        return stats
+
+    def sift_for_key(self, n_pulses, eve_fraction, sample_fraction, required_bits):
+        """Return private packed material only inside the server process."""
+        if required_bits < 1:
+            raise ValueError("A positive sifted-key length is required.")
+        stats, material = self._run(n_pulses, eve_fraction, sample_fraction, for_key=True)
+        if stats.qber is None:
+            raise ValueError("Too few sifted detections to estimate QBER.")
+        if stats.qber > self.QBER_THRESHOLD:
+            raise ValueError("Simulated BB84 QBER exceeded the 11% abort threshold.")
+        if material.size < required_bits:
+            raise ValueError(f"Insufficient unrevealed agreeing bits; need {required_bits}.")
+        return np.packbits(material[:required_bits]).tobytes()
+
+    def _run(self, n_pulses, eve_fraction, sample_fraction, for_key):
         if n_pulses < 1 or not 0 <= eve_fraction <= 1 or not 0 < sample_fraction <= 1:
             raise ValueError('Invalid pulse count, interception or sample fraction')
         # 1. Alice's random bits and bases
-        alice_bits   = self.rng.integers(0, 2, n_pulses)
+        if for_key:
+            alice_bits = np.unpackbits(np.frombuffer(secrets.token_bytes((n_pulses+7)//8), dtype=np.uint8))[:n_pulses]
+        else:
+            alice_bits = self.rng.integers(0, 2, n_pulses)
         alice_bases  = self.rng.integers(0, 2, n_pulses)
 
         # 2. Send each pulse through the channel
@@ -208,7 +229,7 @@ class BB84Channel:
             )
             with self._lock:
                 self.history.append(stats)
-            return stats
+            return stats, None
 
         sifted_alice = alice_bits[sifted_mask]
         sifted_bob   = bob_bits[sifted_mask]
@@ -232,7 +253,14 @@ class BB84Channel:
         )
         with self._lock:
             self.history.append(stats)
-        return stats
+        material = None
+        if for_key and qber <= self.QBER_THRESHOLD:
+            # Both simulated parties live in one process. Comparing private
+            # positions here is a simulator shortcut, not a QKD reconciliation protocol.
+            keep = sifted_alice == sifted_bob
+            keep[idx] = False
+            material = sifted_alice[keep]
+        return stats, material
 
     # ── Statistics ────────────────────────────────────────────────────────
     def recent_history(self, n: int = 50) -> list[BB84RunStats]:

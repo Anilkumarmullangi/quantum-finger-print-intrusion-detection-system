@@ -85,11 +85,13 @@ async def lifespan(app: FastAPI):
                             _intel.record_score_for_correlation(cid, snap.get('score', 0.0))
             except Exception:
                 pass
+            exchanges.purge()
             await asyncio.sleep(8.0)
 
     task = asyncio.create_task(intel_loop())
     yield
     task.cancel()
+    exchanges.entries.clear()
     for ch in manager.channels.values():
         if ch.pcap_source:
             ch.pcap_source.stop()
@@ -162,6 +164,7 @@ async def operator_session():
 
 @app.post("/api/operator/logout")
 async def operator_logout(request: Request):
+    exchanges.purge(storage.digest(request.cookies.get("qfids_operator")))
     storage.revoke(request.cookies.get("qfids_operator"))
     reply = JSONResponse({"ok":True})
     reply.delete_cookie("qfids_operator")
@@ -815,13 +818,15 @@ async def pcap_upload(channel_id: str, file: UploadFile = File(...)):
 # text, view the ciphertext, then decrypt + verify the round-trip.
 from qfids.core import hqnn as _hqnn  # noqa: E402
 
-_HQNN_STORE: dict[str, dict] = {}  # in-memory ciphertext cache, key_id → ct dict
+from qfids.core.hqnn_sessions import ExchangeStore
+
+exchanges = ExchangeStore()
 
 
 class HQNNEncryptRequest(BaseModel):
     plaintext: str
-    channel_id: Optional[str] = "ch-a"   # used only to look up BB84 key
-    sample_key_bits: Optional[int] = 200     # how many key bits to use
+    channel_id: str = "ch-a"
+    sample_key_bits: int = Field(256, ge=128, le=512)     # how many key bits to use
 
 
 class HQNNDecryptRequest(BaseModel):
@@ -834,58 +839,51 @@ class HQNNDecryptRequest(BaseModel):
     channel_id: Optional[str] = "ch-a"
 
 
-def _get_bb84_key_bits(channel_id: str, n_bits: int) -> list[int]:
-    """
-    Pull a quantum key from the named BB84 channel if it's running in BB84
-    mode; otherwise fall back to a deterministic PRNG-derived key so this
-    endpoint is always demoable.
-    """
-    try:
-        ch = manager.channels.get(channel_id)
-        if ch is not None and getattr(ch, 'mode', '') == 'bb84':
-            src = getattr(ch, 'source', None)
-            if src is not None and hasattr(src, 'get_sifted_key'):
-                key = src.get_sifted_key(n_bits)
-                if key and len(key) >= 32:
-                    return list(key)[:n_bits]
-    except Exception:
-        pass
+def _source(channel_id):
+    channel = manager.channels.get(channel_id)
+    if not channel or channel.mode != "bb84" or channel.bb84_source is None:
+        raise HTTPException(409, "Select BB84 simulation for this channel before encrypting.")
+    return channel.bb84_source
 
-    # Fallback: deterministic key seeded by channel name (for demo when BB84
-    # isn't the active mode). In production this would FAIL CLOSED.
-    import hashlib
-    seed = int(hashlib.sha256(channel_id.encode()).hexdigest(), 16) % (2**32)
-    import numpy as _np
-    rng = _np.random.default_rng(seed)
-    return rng.integers(0, 2, size=n_bits).tolist()
+
+def _exchange(req, request, purpose):
+    if not req.plaintext or len(req.plaintext.encode()) > 4096:
+        raise HTTPException(400, "Enter between 1 and 4096 bytes of plaintext.")
+    owner = storage.digest(request.cookies.get("qfids_operator"))
+    try:
+        return exchanges.create(_source(req.channel_id), owner, purpose, req.sample_key_bits)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+def _lookup(handle, request, purpose, channel=None):
+    owner = storage.digest(request.cookies.get("qfids_operator"))
+    entry = exchanges.find(handle, owner, purpose, channel)
+    if entry is None:
+        raise HTTPException(404, "Unknown or expired HQNN exchange for this session.")
+    return entry
 
 
 @app.post("/api/hqnn/encrypt")
-async def hqnn_encrypt(req: HQNNEncryptRequest):
-    """Encrypt plaintext with HQNN using BB84-derived key material."""
-    if not req.plaintext:
-        raise HTTPException(400, "plaintext is required")
-    if len(req.plaintext) > 4096:
-        raise HTTPException(400, "plaintext too large (max 4096 bytes)")
+async def hqnn_encrypt(req: HQNNEncryptRequest, request: Request):
+    return _encrypt_packet(req, request, "basic")
 
-    key_bits = _get_bb84_key_bits(req.channel_id, req.sample_key_bits)
-    ct = _hqnn.encrypt_with_stats(req.plaintext.encode('utf-8'), key_bits)
 
-    # Cache so the UI can round-trip without resending ciphertext blob
-    _HQNN_STORE[ct.key_id + '_' + ct.nonce.hex()[:8]] = ct.to_dict()
-
-    return {
-        "ok": True,
-        "ciphertext_packet": ct.to_dict(),
-        "plaintext_length":  len(req.plaintext),
-        "channel_used":      req.channel_id,
-        "key_bits_used":     len(key_bits),
-    }
+def _encrypt_packet(req, request, purpose):
+    handle, entry = _exchange(req, request, purpose)
+    ct = _hqnn.encrypt_with_stats(req.plaintext.encode(), entry.bits())
+    ct.key_id = handle
+    return {"ok": True, "ciphertext_packet": ct.to_dict(), "channel_used": req.channel_id,
+            "plaintext_length": len(req.plaintext), "key_bits_used": 256}
 
 
 @app.post("/api/hqnn/decrypt")
-async def hqnn_decrypt(req: HQNNDecryptRequest):
-    """Decrypt an HQNN ciphertext packet."""
+async def hqnn_decrypt(req: HQNNDecryptRequest, request: Request):
+    return _decrypt_packet(req, request, "basic")
+
+
+def _decrypt_packet(req, request, purpose):
+    entry = _lookup(req.key_id, request, purpose, req.channel_id or "")
     try:
         ct = _hqnn.HQNNCiphertext(
             nonce=bytes.fromhex(req.nonce),
@@ -898,8 +896,7 @@ async def hqnn_decrypt(req: HQNNDecryptRequest):
     except ValueError as e:
         raise HTTPException(400, f"bad hex encoding: {e}")
 
-    key_bits = _get_bb84_key_bits(req.channel_id, 200)
-    plaintext = _hqnn.decrypt_with_stats(ct, key_bits)
+    plaintext = _hqnn.decrypt_with_stats(ct, entry.bits())
     if plaintext is None:
         return {
             "ok": False,
@@ -929,30 +926,16 @@ async def hqnn_self_test():
 class DeepEncryptRequest(BaseModel):
     plaintext: str
     channel_id: Optional[str] = "ch-a"
-    sample_key_bits: Optional[int] = 200
-
-
-_DEEP_STORE: dict[str, dict] = {}   # key_id+nonce → deep ciphertext dict
+    sample_key_bits: int = Field(256, ge=128, le=512)
 
 
 @app.post("/api/hqnn/deep-encrypt")
-async def hqnn_deep_encrypt(req: DeepEncryptRequest):
-    """
-    Encrypt with the v3 two-layer construction (quantum keystream + HKDF
-    classical keystream, per-message key schedule). Returns full ciphertext.
-    """
-    if not req.plaintext:
-        raise HTTPException(400, "plaintext is required")
-    if len(req.plaintext) > 4096:
-        raise HTTPException(400, "plaintext too large (max 4096 bytes)")
-    key_bits = _get_bb84_key_bits(req.channel_id, req.sample_key_bits)
-    ct = _hqnn.deep_encrypt(req.plaintext.encode("utf-8"), key_bits)
-    d = ct.to_dict()
-    token = f"{ct.key_id}:{ct.nonce.hex()[:8]}"
-    _DEEP_STORE[token] = {"ct": d, "channel_id": req.channel_id,
-                          "key_bits": req.sample_key_bits}
-    d["token"] = token
-    return {"ok": True, "ciphertext": d}
+async def hqnn_deep_encrypt(req: DeepEncryptRequest, request: Request):
+    handle, entry = _exchange(req, request, "deep")
+    entry.packet = _hqnn.deep_encrypt(req.plaintext.encode(), entry.bits())
+    data = entry.packet.to_dict()
+    data["token"] = handle
+    return {"ok": True, "ciphertext": data}
 
 
 class DeepDecryptRequest(BaseModel):
@@ -960,21 +943,9 @@ class DeepDecryptRequest(BaseModel):
 
 
 @app.post("/api/hqnn/deep-decrypt")
-async def hqnn_deep_decrypt(req: DeepDecryptRequest):
-    """Decrypt a v3 deep ciphertext referenced by its token."""
-    stored = _DEEP_STORE.get(req.token)
-    if not stored:
-        raise HTTPException(404, "unknown ciphertext token")
-    d = stored["ct"]
-    ct = _hqnn.DeepCiphertext(
-        nonce=bytes.fromhex(d["nonce"]),
-        salt=bytes.fromhex(d["salt"]),
-        ciphertext=bytes.fromhex(d["ciphertext"]),
-        mac=bytes.fromhex(d["mac"]),
-        key_id=d["key_id"], layers=d["layers"], timestamp=d["timestamp"],
-    )
-    key_bits = _get_bb84_key_bits(stored["channel_id"], stored["key_bits"])
-    pt = _hqnn.deep_decrypt(ct, key_bits)
+async def hqnn_deep_decrypt(req: DeepDecryptRequest, request: Request):
+    entry = _lookup(req.token, request, "deep")
+    pt = _hqnn.deep_decrypt(entry.packet, entry.bits())
     if pt is None:
         return {"ok": False, "error": "MAC verification failed",
                 "tamper_detected": True}
@@ -991,8 +962,9 @@ async def hqnn_depth_report():
 @app.get("/api/hqnn/avalanche")
 async def hqnn_avalanche(channel_id: str = "ch-a"):
     """Run the key-avalanche diffusion test — proves the cipher's quality live."""
-    key_bits = _get_bb84_key_bits(channel_id, 200)
-    return _hqnn.avalanche_test(key_bits)
+    # This algorithm diagnostic uses a disposable key, independent of user exchanges.
+    import secrets
+    return _hqnn.avalanche_test([secrets.randbits(1) for _ in range(256)])
 
 
 @app.get("/api/hqnn/deep-self-test")
@@ -1104,51 +1076,28 @@ async def honeypot_deception_walkthrough(attacker_ip: str = "203.0.113.88"):
 # ── HQNN key rotation endpoints ───────────────────────────────────────────
 @app.get("/api/hqnn/rotation-stats")
 async def hqnn_rotation_stats():
-    """Current key rotation state — how many keys generated, destroyed, photons consumed."""
-    return _hqnn.get_rotation_stats()
+    return {"total_rotations": exchanges.rotations, "rotate_every": 1}
 
 
 @app.post("/api/hqnn/rotate-key")
-async def hqnn_rotate_key():
-    """Manually force a key rotation (for demo)."""
-    gen = _hqnn.force_rotate()
-    return {"ok": True, "new_generation": gen, "stats": _hqnn.get_rotation_stats()}
+async def hqnn_rotate_key(request: Request):
+    """Retire this operator session's rotating exchanges immediately."""
+    owner = storage.digest(request.cookies.get("qfids_operator"))
+    for handle, entry in list(exchanges.entries.items()):
+        if entry.owner == owner and entry.purpose == "rotating":
+            del exchanges.entries[handle]
+    return {"ok": True, "stats": await hqnn_rotation_stats()}
 
 
 @app.post("/api/hqnn/encrypt-rotating")
-async def hqnn_encrypt_rotating(req: HQNNEncryptRequest):
-    """Encrypt using the auto-rotating quantum keytape (preferred over /api/hqnn/encrypt)."""
-    if not req.plaintext:
-        raise HTTPException(400, "plaintext is required")
-    ct, gen = _hqnn.encrypt_rotating(req.plaintext.encode('utf-8'))
-    return {
-        "ok": True,
-        "ciphertext_packet": ct.to_dict(),
-        "key_generation":    gen,
-        "rotation_stats":    _hqnn.get_rotation_stats(),
-    }
+async def hqnn_encrypt_rotating(req: HQNNEncryptRequest, request: Request):
+    reply = _encrypt_packet(req, request, "rotating")
+    return dict(reply, key_generation=exchanges.rotations, rotation_stats=await hqnn_rotation_stats())
 
 
 @app.post("/api/hqnn/decrypt-rotating")
-async def hqnn_decrypt_rotating(req: HQNNDecryptRequest):
-    """Decrypt a rotating-key ciphertext (uses the keytape)."""
-    try:
-        ct = _hqnn.HQNNCiphertext(
-            nonce=bytes.fromhex(req.nonce),
-            ciphertext=bytes.fromhex(req.ciphertext),
-            mac=bytes.fromhex(req.mac),
-            n_chunks=req.n_chunks,
-            timestamp=req.timestamp,
-            key_id=req.key_id,
-        )
-    except ValueError as e:
-        raise HTTPException(400, f"bad hex encoding: {e}")
-    plaintext = _hqnn.decrypt_rotating(ct)
-    if plaintext is None:
-        return {"ok": False, "error": "key not in keytape or MAC failed",
-                "tamper_or_expired": True}
-    return {"ok": True, "plaintext": plaintext.decode('utf-8', errors='replace'),
-            "verified": True}
+async def hqnn_decrypt_rotating(req: HQNNDecryptRequest, request: Request):
+    return _decrypt_packet(req, request, "rotating")
 
 
 # ── Intelligence endpoints ────────────────────────────────────────────────
@@ -1184,7 +1133,7 @@ async def intel_posture(channel_id: str):
     if ch is None:
         raise HTTPException(404, "channel not found")
     state = ch.snapshot() if hasattr(ch, 'snapshot') else {}
-    rotation = _hqnn.get_rotation_stats()
+    rotation = await hqnn_rotation_stats()
     hqnn_stats = _hqnn.get_stats()
     return _intel.compute_posture(state, rotation, hqnn_stats)
 
