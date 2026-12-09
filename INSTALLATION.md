@@ -27,3 +27,7 @@ npm run dev -- --host 127.0.0.1
 ~~~
 
 Port 5173 is the default. Keep both terminals open. Stop each with Ctrl+C. The operator password verifier and incident history survive restart. See [operator storage and recovery](OPERATOR_GUIDE.md).
+
+## Local release startup
+
+From the repository root run `.\start_backend.ps1` and `.\start_frontend.ps1` in separate PowerShell terminals. Use Ctrl+C to stop each. See [mentor demonstration](MENTOR_DEMO_READINESS.md).

@@ -82,6 +82,23 @@ class WorkspaceTests(unittest.TestCase):
         self.post("/api/operator/login", {"key":self.key})
         self.assertEqual(self.client.post("/api/hqnn/deep-decrypt",json=token).status_code,404)
 
+        packet = self.post("/api/hqnn/encrypt",body)["ciphertext_packet"]
+        self.stop()
+        self.start()
+        self.assertEqual(self.client.get("/api/operator/session").status_code,200)
+        self.assertEqual(self.client.post("/api/hqnn/decrypt",json=packet).status_code,404)
+
+    def test_portal_role_and_reports(self):
+        self.assertEqual(self.client.get("/portal").status_code,200)
+        customer=self.post("/api/portal/register",dict(name="Student",company="Lab",email="demo@example.org",password=self.key,channels=["ch-a"]))
+        self.client.cookies.set("qfids_operator",customer["token"])
+        self.assertEqual(self.client.get("/api/incidents").status_code,401)
+        self.client.cookies.clear()
+        self.post("/api/operator/login",{"key":self.key})
+        self.assertEqual(self.post("/api/datasets/evaluate",{})["tp"],630)
+        report=self.post("/api/quantum/experiment",{"seed":42,"pulses":1000})
+        self.assertEqual(report["qber"],report["errors"]/report["revealed"])
+
     def test_workflow(self):
         self.assertEqual(self.client.get("/api/incidents").status_code,401)
         self.assertEqual(self.client.post("/api/operator/login",json={"key":"invalid"}).status_code,401)

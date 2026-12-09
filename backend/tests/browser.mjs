@@ -28,11 +28,20 @@ try{
   await until(()=>evaluate("!!document.querySelector('input[type=password]')"),'operator form')
   await evaluate("(()=>{const i=document.querySelector('input[type=password]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,"+JSON.stringify(process.env.QFIDS_OPERATOR_KEY)+");i.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('form').requestSubmit()})()")
   await until(()=>evaluate("document.body.innerText.includes('Stream live') && document.querySelectorAll('.trace').length===4"),'four live channel traces')
+  for (const name of ['Live Monitoring','Fingerprint Analysis','Threat Detection','Incident Management','Quantum Security','Dataset & Experiments','System Settings','Overview']) {
+    await evaluate("[...document.querySelectorAll('nav button')].find(b=>b.textContent==="+JSON.stringify(name)+").click()")
+    await until(()=>evaluate("document.querySelector('main h1')?.textContent==="+JSON.stringify(name)),name)
+  }
   await evaluate("[...document.querySelectorAll('nav button')].find(b=>b.textContent==='Incident Management').click()")
   await until(()=>evaluate("document.body.innerText.includes('192.0.2.8')"),'recorded incident')
   await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Mark investigated').click()")
   await until(()=>evaluate("document.body.innerText.includes('Recorded: investigate')"),'review acknowledgement')
   console.log('Edge passed sign-in, live overview, incident display and investigation')
+}catch(error){
+  if(ws?.readyState===1){
+    const id=1000000;const state=await new Promise(resolve=>{ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id===id)resolve(m.result?.result?.value)};ws.send(JSON.stringify({id,method:'Runtime.evaluate',params:{expression:"JSON.stringify({heading:document.querySelector('h1')?.textContent,status:document.querySelector('header strong')?.textContent,error:document.querySelector('[role=alert]')?.textContent})",returnByValue:true}}))});console.error(state)
+  }
+  throw error
 }finally{
   ws?.close()
   const exited=browser.exitCode===null?once(browser,'exit'):Promise.resolve()

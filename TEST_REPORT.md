@@ -56,3 +56,9 @@ Final full unittest run with Edge enabled: 14 passed in 35.305 seconds, 0 failed
 | `test_workspace.WorkspaceTests.test_workflow` | Passed |
 
 The active-source rejection test invokes the HTTP handler with a real adapter configured to reveal all sifted bits. Authenticated loopback tests exercise the basic, deep and rotating routes. The tests cover software simulation; live Windows capture remained unavailable.
+
+## Final integrated release
+
+The final production build compiled 53 modules in 1.06 seconds. All 15 unittests passed in 50.752 seconds, zero failures or skips. The suite includes the 14 named integration checks above and test_portal_role_and_reports. It now checks eight browser views, customer-role denial, HTTP dataset and BB84 results, valid operator-session recovery and HQNN exchange invalidation across restart.
+
+The first independent launcher rehearsal submitted its scenario during warmup and received HTTP 400. A subsequent Edge run timed out waiting for traces. The completed repeat launched Uvicorn and Vite in fresh PowerShell processes with isolated data, waited for ACTIVE, signed in through Edge, navigated all eight views, verified a scored incident and investigation, exercised dataset and quantum routes, rejected a modified packet and recovered the incident after backend restart. Treat readiness as an observed state. The AES helper independently accepted a valid export and rejected a wrong password and altered ciphertext. The browser file picker and clean-machine dependency installation were outside this run.

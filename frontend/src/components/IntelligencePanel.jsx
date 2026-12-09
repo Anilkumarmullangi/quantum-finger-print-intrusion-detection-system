@@ -70,7 +70,7 @@ export default function IntelligencePanel({ channels = [] }) {
       </div>
 
       <div className="panel-bd">
-        {view === 'posture'     && <PostureView channels={channels} postures={postures} />}
+        {view === 'posture'     && <><p>Illustrative posture score derived from channel activity and demo rules. Drift health uses a fixed assumption.</p><PostureView channels={channels} postures={postures} /></>}
         {view === 'correlation' && <CorrelationView snap={snap} />}
         {view === 'hardening'   && <HardeningView snap={snap} />}
         {view === 'mitre'       && <MitreView snap={snap} />}

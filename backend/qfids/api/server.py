@@ -67,7 +67,7 @@ async def lifespan(app: FastAPI):
         if _fb.init():
             print("[firebase] connected — customer accounts persist to Firestore")
         else:
-            print("[firebase] not active — " + (_fb.status().get("error") or "using in-memory accounts"))
+            print("[firebase] not active — " + (_fb.status().get("error") or "using local SQLite accounts"))
     except Exception as _e:
         print(f"[firebase] init skipped: {_e}")
 
@@ -78,11 +78,9 @@ async def lifespan(app: FastAPI):
             try:
                 _intel.run_hardening_cycle()
                 # Feed correlator with current channel scores
-                if hasattr(manager, 'channels'):
-                    for cid, ch in manager.channels.items():
-                        if hasattr(ch, 'snapshot'):
-                            snap = ch.snapshot()
-                            _intel.record_score_for_correlation(cid, snap.get('score', 0.0))
+                for cid, ch in manager.channels.items():
+                    if ch.last_classification is not None:
+                        _intel.record_score_for_correlation(cid, ch.last_classification.score)
             except Exception:
                 pass
             exchanges.purge()
@@ -101,7 +99,7 @@ app = FastAPI(title="Quantum Fingerprint Intrusion Detection System", version="2
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?",
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -775,7 +773,7 @@ async def pcap_upload(channel_id: str, file: UploadFile = File(...)):
     # Save uploaded file to disk
     safe_name = f"{channel_id}_{int(time.time())}_{os.path.basename(file.filename or 'upload.pcap')}"
     safe_path = os.path.join(PCAP_UPLOAD_DIR, safe_name)
-    contents = await file.read()
+    contents = await file.read(50 * 1024 * 1024 + 1)
     if len(contents) > 50 * 1024 * 1024:    # 50 MB cap
         raise HTTPException(status_code=413, detail="pcap too large (50 MB limit)")
     with open(safe_path, "wb") as f:
@@ -1132,7 +1130,7 @@ async def intel_posture(channel_id: str):
     ch = manager.channels.get(channel_id) if hasattr(manager, 'channels') else None
     if ch is None:
         raise HTTPException(404, "channel not found")
-    state = ch.snapshot() if hasattr(ch, 'snapshot') else {}
+    state = next(row for row in (await list_channels())['channels'] if row['channel_id'] == channel_id)
     rotation = await hqnn_rotation_stats()
     hqnn_stats = _hqnn.get_stats()
     return _intel.compute_posture(state, rotation, hqnn_stats)
@@ -1144,7 +1142,7 @@ async def intel_explain(channel_id: str):
     ch = manager.channels.get(channel_id) if hasattr(manager, 'channels') else None
     if ch is None:
         raise HTTPException(404, "channel not found")
-    state = ch.snapshot() if hasattr(ch, 'snapshot') else {}
+    state = next(row for row in (await list_channels())['channels'] if row['channel_id'] == channel_id)
     return _intel.explain_anomaly(
         features = state.get('features', {}),
         baseline_mean = state.get('baseline_mean', 0.0),

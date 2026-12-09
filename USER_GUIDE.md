@@ -7,3 +7,7 @@
 5. Open Dataset & Experiments to evaluate the bundled flow sample, inspect the confusion counts and revisit saved experiments. In Quantum Security examine the BB84 and HQNN simulations. Describe any replay as replay during the viva.
 
 For capture prerequisites see [hardware compatibility](HARDWARE_COMPATIBILITY.md). For local accounts, response actions and storage see [the operator guide](OPERATOR_GUIDE.md).
+
+## Local release startup
+
+From the repository root run `.\start_backend.ps1` and `.\start_frontend.ps1` in separate PowerShell terminals. Use Ctrl+C to stop each. See [mentor demonstration](MENTOR_DEMO_READINESS.md).

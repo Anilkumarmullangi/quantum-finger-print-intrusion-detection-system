@@ -1,8 +1,7 @@
-# Known limitations
-- Simulated BB84 error rates depend on channel noise and finite sample size. Elevated QBER indicates disturbance and cannot identify its cause by itself.
-- Built-in detector and encryption examples provide functional checks. They establish neither accuracy on independent captures nor cryptographic security. Key rotation can use classical randomness.
-- Generated CICIDS-format samples and modeled photon counts cannot support claims about performance on original network captures or laboratory optical measurements.
-- In PCAP mode the detector starts from synthetic baseline samples. A busy source or recent source is an attribution heuristic. Network-wide blocking and traffic rerouting have not been established.
-- Default demo identity and unauthenticated operator routes limit shared deployment. Restarting the process discards in-memory records. Firebase availability and tenant isolation require separate verification.
-- The current build and Python checks leave browser interaction, reconnect handling, live capture, cloud persistence, sustained load and detection latency unmeasured.
-- Preserve the upstream author's credit. The README claims MIT licensing. A standalone license file was not found in the tracked inventory. Verify upstream notices before distributing a derivative.
+# Current limitations
+
+The evaluated CSV is reconstructed. BB84 and HQNN run in software; sampled QBER is affected by noise and finite samples. The custom HQNN cipher is an educational construction. The Windows packet provider was unavailable. Live capture enrolment, operating-system firewall enforcement, cloud operation and throughput on independent traffic have no release demonstration evidence.
+
+Operator login, SQLite restart recovery and Edge navigation were exercised. The customer portal uses external CDN scripts. SQLite holds plaintext operational metadata. The intelligence posture score includes an illustrative drift factor. Application-level blocking and decoy responses affect local demo identities.
+
+See [acceptance evidence](FINAL_VERIFICATION_CHECKLIST.md) and [security audit](FINAL_SECURITY_AUDIT.md). Retain upstream attribution and verify upstream license notices before redistribution.
