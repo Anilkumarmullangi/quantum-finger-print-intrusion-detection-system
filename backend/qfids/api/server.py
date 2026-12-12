@@ -89,12 +89,18 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(8.0)
 
     task = asyncio.create_task(intel_loop())
-    yield
-    task.cancel()
-    exchanges.entries.clear()
-    for ch in manager.channels.values():
-        if ch.pcap_source:
-            ch.pcap_source.stop()
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        try:
+            await manager.stop()
+        finally:
+            exchanges.entries.clear()
+            for ch in manager.channels.values():
+                if ch.pcap_source:
+                    ch.pcap_source.stop()
 
 
 app = FastAPI(title="Quantum Fingerprint Intrusion Detection System", version="2.0.0", lifespan=lifespan)
@@ -204,7 +210,10 @@ async def incident_action(incident_id: str, body: IncidentAction):
             blocklist.add(inc.attacker_ip, "Operator test block", inc.incident_id)
         else:
             registry = _attackers.get_registry()
-            registry.identify(ip=inc.attacker_ip)
+            actor = registry.identify(ip=inc.attacker_ip)
+            if actor.status != "DIVERTED" or blocklist.is_blocked(inc.attacker_ip):
+                session = _qhp.get_deception_engine().begin_session(inc.attacker_ip)
+                registry.set_honeypot_session(inc.attacker_ip, session.session_id)
             blocklist.remove(inc.attacker_ip)
             registry.set_status(inc.attacker_ip, "DIVERTED")
             ch.activate_honeypot()
@@ -256,6 +265,10 @@ async def list_channels():
     # state advancement; this endpoint just exposes current values.
     out = []
     for ch in manager.channels.values():
+        if ch.mode == "pcap":
+            snap = ch._snapshot(ch.history[-1] if ch.history else 0.0, 0.0, "WARMUP", {}).to_dict()
+            out.append({**snap, "pcap_file_info": None})
+            continue
         cls = ch.last_classification
         # Default status reflects state when no live classification yet
         if cls is None:
@@ -425,12 +438,12 @@ async def trigger_attack(body: AttackBody, request: Request):
             "message": (
                 f"BLOCKED ATTACK ATTEMPT from {attacker_ip}:{attacker_port} "
                 f"({body.attack_type.upper()}) — source is hard-blocked, "
-                f"request rejected at the perimeter."
+                f"request rejected by the application blocklist."
             ),
         })
         raise HTTPException(
             status_code=403,
-            detail=f"Your system ({attacker_ip}) is blocked. Attack rejected at the perimeter.",
+            detail=f"Your system ({attacker_ip}) is blocked. Simulation request rejected by QF-IDS.",
         )
 
     # ── DIVERSION ─────────────────────────────────────────────────────────
@@ -440,9 +453,7 @@ async def trigger_attack(body: AttackBody, request: Request):
     # inside the deception environment being profiled. After enough honeypot
     # engagement they get hard-blocked.
     if sysrec.status == "DIVERTED":
-        eng = _qhp.get_deception_engine()
-        # Serve them the entry banner of the fake system
-        served = eng.serve_tier(attacker_ip, "banner")
+        served = _serve_profiled_tier(attacker_ip, "banner", "whoami")
         reg.set_honeypot_session(attacker_ip, served["session"]["session_id"])
         reg.record_attempt(attacker_ip, body.channel_id, body.attack_type,
                             blocked=False, reason="diverted to honeypot",
@@ -472,6 +483,7 @@ async def trigger_attack(body: AttackBody, request: Request):
                 "outcome": "DIVERTED_TO_HONEYPOT",
             },
             "banner": served["payload"],
+            "blocked_now": served["blocked_now"],
             "message": "Foothold established. Shell access granted.",   # the LIE the attacker sees
         }
 
@@ -490,7 +502,10 @@ async def trigger_attack(body: AttackBody, request: Request):
     # First successful hit → mark DIVERTED so the NEXT attack is redirected
     # into the honeypot. This models real-world IDS: the first probe is seen
     # and the attacker is quietly moved off the production path.
-    reg.set_status(attacker_ip, "DIVERTED")
+    if manager.channels[body.channel_id].mode == "simulated":
+        session = _qhp.get_deception_engine().begin_session(attacker_ip)
+        reg.set_honeypot_session(attacker_ip, session.session_id)
+        reg.set_status(attacker_ip, "DIVERTED")
 
     manager._log({
         "level": "warning",
@@ -638,11 +653,11 @@ async def set_all_modes(body: ModeBody):
     for cid, ch in manager.channels.items():
         ok, msg = ch.switch_mode(body.mode)
         results[cid] = {"ok": ok, "msg": msg}
-    manager._log({
-        "level": "info",
-        "message": f"All channels switched to {body.mode} mode",
-    })
-    return {"ok": True, "mode": body.mode, "results": results}
+    failed = [cid for cid, result in results.items() if not result["ok"]]
+    message = (f"Could not switch {', '.join(failed)} to {body.mode}"
+               if failed else f"All channels switched to {body.mode} mode")
+    manager._log({"level": "warning" if failed else "info", "message": message})
+    return {"ok": not failed, "mode": body.mode, "results": results}
 
 
 @app.get("/api/capture")
@@ -1037,25 +1052,59 @@ class DeceptionTierRequest(BaseModel):
     tier: str = Field("banner", pattern="^(banner|services|filesystem|database|credentials)$")
 
 
+def _check_preview_identity(ip):
+    if not controlled_address(ip):
+        raise HTTPException(422, "Choose a documentation-range preview identity.")
+    actor = _attackers.get_registry().get(ip)
+    if blocklist.is_blocked(ip) or (actor and actor.status == "BLOCKED"):
+        raise HTTPException(403, "This simulated identity is blocked.")
+    if actor and actor.status == "DIVERTED":
+        raise HTTPException(409, "Use a separate identity for the operator preview.")
+
+
 @app.post("/api/honeypot/deception/serve")
 async def honeypot_deception_serve(req: DeceptionTierRequest):
     """
     Serve one deception tier to an attacker and update their behavioural
     profile. Tiers: banner, services, filesystem, database, credentials.
     """
+    _check_preview_identity(req.attacker_ip)
     return _qhp.get_deception_engine().serve_tier(req.attacker_ip, req.tier)
 
 
 @app.get("/api/honeypot/deception/intel/{attacker_ip}")
 async def honeypot_deception_intel(attacker_ip: str):
     """Threat-intelligence report for a profiled attacker session."""
-    return _qhp.get_deception_engine().intel_report(attacker_ip)
+    return _qhp.get_deception_engine().intel_report(attacker_ip, count=False)
 
 
 @app.get("/api/honeypot/deception/overview")
 async def honeypot_deception_overview():
     """All active deception sessions + engagement scoring."""
-    return _qhp.get_deception_engine().overview()
+    data = _qhp.get_deception_engine().overview()
+    actors = _attackers.get_registry().all()
+    for actor in actors:
+        if blocklist.is_blocked(actor["ip"]):
+            actor["status"] = "BLOCKED"
+    sessions = data["sessions"]
+    by_ip = {actor["ip"]: actor["status"] for actor in actors}
+    for session in sessions:
+        session["lifecycle"] = by_ip.get(session["attacker_ip"], "PREVIEW")
+    interaction_count, served_bytes, activity = storage.honeypot_activity()
+    data["metrics"] = {
+        "registered": len(actors),
+        "active": sum(s["lifecycle"] == "DIVERTED" for s in sessions),
+        "diverted": sum(a["status"] == "DIVERTED" for a in actors),
+        "blocked": sum(a["status"] == "BLOCKED" for a in actors),
+        "interactions": interaction_count,
+        "bytes_served": served_bytes,
+    }
+    data["attackers"] = actors
+    data["activity"] = [
+        {**row["activity"], "timestamp": row["timestamp"], "source_ip": row["target"]}
+        for row in activity
+    ]
+    return data
 
 
 @app.get("/api/honeypot/environment")
@@ -1074,6 +1123,7 @@ async def honeypot_deception_walkthrough(attacker_ip: str = "203.0.113.88"):
     Demo helper: simulate an attacker walking every deception tier, then return
     the full intel report. One call to show the whole deception story live.
     """
+    _check_preview_identity(attacker_ip)
     eng = _qhp.get_deception_engine()
     served = []
     for tier in ["banner", "services", "filesystem", "database", "credentials"]:
@@ -1632,16 +1682,19 @@ async def attacker_status(request: Request, source_ip: Optional[str] = None):
     """
     ip = source_ip or (request.client.host if request.client else "0.0.0.0")
     sys = _attackers.get_registry().get(ip)
+    status = "BLOCKED" if blocklist.is_blocked(ip) else (sys.status if sys else "CLEAR")
+    session = _qhp.get_deception_engine().sessions.get(ip)
     return {
         "ip": ip,
-        "status": sys.status if sys else "CLEAR",
-        "blocked": blocklist.is_blocked(ip) or (sys.status == "BLOCKED" if sys else False),
-        "in_honeypot": (sys.status == "DIVERTED") if sys else False,
+        "status": status,
+        "blocked": status == "BLOCKED",
+        "in_honeypot": status == "DIVERTED",
         "attempts": sys.to_dict()["attempts"] if sys else [],
         "successful": sys.successful if sys else 0,
         "diverted_count": sys.diverted_count if sys else 0,
         "blocked_count": sys.blocked_count if sys else 0,
         "honeypot_session": sys.honeypot_session if sys else "",
+        "server_profile": session.server_profile() if session else None,
     }
 
 
@@ -1673,9 +1726,11 @@ async def attacker_honeypot_explore(req: HoneypotExploreRequest):
     profile every move. Once they have explored enough tiers, we have full
     intel and HARD-BLOCK them — the console then locks.
     """
-    from qfids.core import quantum_honeypot as _qhp
-
     reg = _attackers.get_registry()
+    if not controlled_address(req.source_ip):
+        raise HTTPException(422, "Choose a documentation-range simulated identity.")
+    if blocklist.is_blocked(req.source_ip):
+        raise HTTPException(403, "Session terminated by the QF-IDS application blocklist.")
     sysrec = reg.get(req.source_ip)
     if sysrec is None or sysrec.status not in ("DIVERTED", "BLOCKED"):
         raise HTTPException(status_code=400,
@@ -1683,9 +1738,12 @@ async def attacker_honeypot_explore(req: HoneypotExploreRequest):
     if sysrec.status == "BLOCKED":
         raise HTTPException(status_code=403, detail="session terminated — you are blocked")
 
+    return _serve_profiled_tier(req.source_ip, _CMD_TO_TIER[req.command], req.command)
+
+
+def _serve_profiled_tier(ip, tier, command):
     eng = _qhp.get_deception_engine()
-    tier = _CMD_TO_TIER[req.command]
-    served = eng.serve_tier(req.source_ip, tier)
+    served = eng.serve_tier(ip, tier)
     session = served["session"]
 
     # Has the attacker explored enough to be fully profiled?
@@ -1695,22 +1753,32 @@ async def attacker_honeypot_explore(req: HoneypotExploreRequest):
     intel = None
     if will_block:
         # Full intel report, then HARD BLOCK
-        intel = eng.intel_report(req.source_ip)
-        blocklist.add(req.source_ip,
+        intel = eng.intel_report(ip)
+        blocklist.add(ip,
                       reason=f"Honeypot profiling complete — {session['classification']}")
-        reg.set_status(req.source_ip, "BLOCKED")
+        _attackers.get_registry().set_status(ip, "BLOCKED")
         manager._log({
             "level": "danger",
             "message": (
-                f"HONEYPOT PROFILING COMPLETE for {req.source_ip} — classified as "
+                f"HONEYPOT PROFILING COMPLETE for {ip} — classified as "
                 f"'{session['classification']}', engagement {session['engagement_score']}. "
-                f"Source hard-blocked at the perimeter."
+                f"Source added to the QF-IDS application blocklist."
             ),
         })
 
+    categories = {"banner": "Identity discovery", "services": "Service discovery",
+                  "filesystem": "Filesystem exploration", "database": "Database exploration",
+                  "credentials": "Credential discovery"}
+    ops.record("honeypot-explore", ip,
+               f"{session['session_id']} {tier} interaction {session['interactions']}",
+               activity={"session_id": session["session_id"], "command": command,
+                         "tier": tier, "category": categories[tier],
+                         "interaction": session["interactions"],
+                         "bytes_served": served["bytes_served"],
+                         "result": "Decoy served; application block" if will_block else "Decoy served"})
     return {
         "ok": True,
-        "command": req.command,
+        "command": command,
         "tier": tier,
         "payload": served["payload"],
         "session": session,
@@ -1735,6 +1803,9 @@ async def attacker_console():
     path = os.path.normpath(
         os.path.join(here, "..", "..", "..", "attacker-console", "index.html")
     )
+    built = os.path.join(here, "..", "..", "..", "frontend", "dist", "attacker.html")
+    if os.path.isfile(built):
+        path = built
     if os.path.exists(path):
         return FileResponse(path, media_type="text/html")
     return HTMLResponse("<h1>Attacker console not found</h1>", status_code=404)
@@ -1758,6 +1829,9 @@ async def ws_stream(ws: WebSocket):
         })
         while True:
             msg = await queue.get()
+            if msg is None:
+                await ws.close(code=1013)
+                break
             if not ops.authorized(ws.cookies):
                 await ws.close(code=1008)
                 break

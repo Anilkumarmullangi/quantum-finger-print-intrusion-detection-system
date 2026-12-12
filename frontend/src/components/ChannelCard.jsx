@@ -1,3 +1,4 @@
+import CaptureObservation from "./CaptureObservation"
 import React, { useMemo, useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { api } from '../lib/api'
@@ -64,7 +65,7 @@ export default function ChannelCard({ channel, onSelect }) {
           )}
           {pcapPackets !== null && pcapPackets !== undefined && (
             <div className="source-badge benign">
-              ▣ PCAP · {pcapPackets.toLocaleString()} packets captured
+              ▣ PCAP · {pcapPackets.toLocaleString()} packets captured · <CaptureObservation channel={channel}/>
             </div>
           )}
           {pcapFileInfo && (
@@ -387,7 +388,7 @@ function ModeSwitcherButton({
   const SOURCES = [
     { id: 'simulated', label: 'SIM',               desc: 'Synthetic baseline + injected attacks' },
     { id: 'dataset',   label: 'DATASET',           desc: 'Quantum noise replay (Excelitas SPCM physics)' },
-    { id: 'cicids',    label: 'CICIDS-2017',       desc: '5 attack classes from network IDS benchmark' },
+    { id: 'cicids',    label: 'CICIDS-format replay', desc: 'Labelled flows; bundled sample is reconstructed' },
     { id: 'anu_qrng',  label: 'ANU QRNG · live',   desc: 'Real quantum random numbers from ANU API' },
     { id: 'bb84',      label: 'BB84 · Quantum KD', desc: 'Real BB84 protocol with QBER monitoring' },
   ]

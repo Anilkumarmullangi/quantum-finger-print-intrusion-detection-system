@@ -28,5 +28,8 @@ def authorized(cookies):
     return bool(user and user.get("role") == "operator")
 
 
-def record(action,target,result):
-    storage.save("audit",dict(timestamp=time.time(),actor="local operator",action=action,target=target,result=result))
+def record(action, target, result, *, activity=None):
+    row = dict(timestamp=time.time(), actor="local operator", action=action, target=target, result=result)
+    if activity is not None:
+        row["activity"] = activity
+    storage.save("audit", row)

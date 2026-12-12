@@ -100,6 +100,8 @@ class ChannelTickPayload:
     attacks: list[dict] = field(default_factory=list)        # all active attacks
     dataset_segment: Optional[dict] = None
     cicids_segment: Optional[dict] = None
+    capture_status: Optional[str] = None
+    scored_at: Optional[float] = None
     pcap_packets: Optional[int] = None
     reasons: list[str] = field(default_factory=list)
     thresholds: dict = field(default_factory=dict)
@@ -285,6 +287,9 @@ class Channel:
         )
         self.last_detection_status = None
         self.last_classification = None
+        self.scored_at = None
+        self.capture_status = "AWAITING_PACKETS"
+        self._last_packet_tick = None
         if self.mode == MODE_PCAP:
             # Enrol the initial capture observations, then score subsequent windows.
             self.detector.baseline_size = 10
@@ -377,11 +382,16 @@ class Channel:
             return self._snapshot(0.0, 0.0, "SESSION_STOPPED", {})
         if self.mode == MODE_PCAP:
             source = self.pcap_source
-            count = source.packet_count if source else 0
-            if not source or not source.available or count == self._last_capture_count:
-                status = "CAPTURE_ERROR" if not source or not source.available else "AWAITING_PACKETS"
-                return self._snapshot(self.history[-1] if self.history else 0.0, 0.0, status, {})
-            self._last_capture_count = count
+            observation = source.observation_since(self._last_capture_count) if source and source.available else None
+            if observation is None:
+                if not source or not source.available:
+                    self.capture_status = "CAPTURE_ERROR"
+                elif self._last_packet_tick is None or time.monotonic() - self._last_packet_tick >= 1:
+                    self.capture_status = "AWAITING_PACKETS"
+                return self._snapshot(self.history[-1] if self.history else 0.0, 0.0, self.capture_status, {})
+            self._last_capture_count, packet_ts, packet_sample = observation
+            self._last_packet_tick = time.monotonic()
+            self.capture_status = "RECEIVING"
         self.samples_seen += 1
 
         # --- Gather a sample appropriate to current state ---
@@ -395,6 +405,8 @@ class Channel:
                 self.state = "ACTIVE"
                 self.honeypot_active = False
                 self.incident_ids.clear()
+        elif self.mode == MODE_PCAP:
+            sample, attacking_now = packet_sample, False
         else:
             sample, attacking_now = self._next_sample_multi()
 
@@ -432,6 +444,8 @@ class Channel:
             return self._snapshot(sample, 0.0, "WARMUP", {})
 
         self.last_classification = cls
+        if self.mode == MODE_PCAP:
+            self.scored_at = packet_ts
         if cls.score > self.peak_score:
             self.peak_score = cls.score
 
@@ -555,6 +569,14 @@ class Channel:
         return self._snapshot(sample, cls.score, cls.status, cls.features)
 
     def _snapshot(self, sample, score, status, features) -> ChannelTickPayload:
+        if self.mode == MODE_PCAP and not self.operator_paused:
+            if self.last_classification is not None:
+                cls = self.last_classification
+                status, score, features = cls.status, cls.score, cls.features
+            elif self.capture_status in ("AWAITING_PACKETS", "CAPTURE_ERROR"):
+                status = self.capture_status
+            else:
+                status = "LEARNING" if self.state == "LEARNING" else "WARMUP"
         # Build full attacks list for UI
         attacks_list = [
             {
@@ -584,7 +606,9 @@ class Channel:
             thresholds={"warning": self.detector.thr_suspicious, "alert": self.detector.thr_attack},
             baseline_mean=self.fingerprint.baseline_mean,
             baseline_std=self.fingerprint.baseline_std,
-            learning_progress=(
+            capture_status=self.capture_status if self.mode == MODE_PCAP else None,
+            scored_at=self.scored_at if self.mode == MODE_PCAP else None,
+            learning_progress=self.detector.baseline_progress if self.mode == MODE_PCAP else (
                 1.0 if self.state != "LEARNING"
                 else 1.0 - (self._learning_ticks_left / self.LEARNING_TICKS)
             ),
@@ -735,6 +759,10 @@ class ChannelManager:
             try:
                 q.put_nowait(message)
             except asyncio.QueueFull:
+                # Wake the socket writer so it closes and the client resubscribes.
+                while not q.empty():
+                    q.get_nowait()
+                q.put_nowait(None)
                 dead.append(q)
         for q in dead:
             self.subscribers.discard(q)
@@ -743,6 +771,17 @@ class ChannelManager:
     def start(self):
         if self._loop_task is None:
             self._loop_task = asyncio.create_task(self._run())
+
+    async def stop(self):
+        task = self._loop_task
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            finally:
+                self._loop_task = None
 
     async def _run(self):
         period = 1.0 / self.TICK_HZ

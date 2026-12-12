@@ -1,22 +1,8 @@
 """
-Quantum-randomized honeypot.
-
-Generates fresh decoy data using real quantum random numbers from the ANU
-QRNG live feed (Australian National University's measured photon shot
-noise). Every fake API key, every fake credit card, every fake user ID
-is sourced from real quantum measurements — making the decoy content
-unpredictable by any classical or quantum adversary.
-
-This is novel: most honeypots use static templates. Ours generates
-quantum-random content on demand, so even if an attacker observes
-multiple honeypot sessions, the decoy data is information-theoretically
-unrelated between sessions.
-
-If the ANU API is unreachable, falls back to crypto-secure local entropy
-(secrets.SystemRandom) — never to predictable PRNG. The data is always
-unpredictable; the *source* of randomness is best-effort quantum.
+Synthetic honeypot templates use optional remote entropy and a local secrets fallback.
 """
 from __future__ import annotations
+import os
 import secrets
 import threading
 import time
@@ -46,7 +32,8 @@ class QuantumEntropyPool:
         self.last_fetch_ts: float = 0.0
         self.last_fetch_status: str = "pending"
         self._thread = threading.Thread(target=self._refill_loop, daemon=True)
-        self._thread.start()
+        if os.getenv("QFIDS_HONEYPOT_OFFLINE") != "1":
+            self._thread.start()
 
     def _try_fetch_quantum(self, n: int) -> Optional[list[int]]:
         try:
@@ -298,8 +285,13 @@ class HoneypotSession:
         depth = min(1.0, self.interactions / 20.0)
         return round(100.0 * (0.4 * dwell + 0.3 * breadth + 0.3 * depth), 1)
 
+    def server_profile(self) -> dict:
+        value = int(self.session_id[-6:], 16)
+        return {"hostname": f"prod-app-{value % 90 + 10}", "os": "Ubuntu 22.04.3 LTS"}
+
     def to_dict(self) -> dict:
         return {
+            "server_profile": self.server_profile(),
             "session_id": self.session_id,
             "attacker_ip": self.attacker_ip,
             "started_at": self.started_at,
@@ -321,12 +313,16 @@ class DeceptionEngine:
         self.total_sessions = 0
         self.total_intel_records = 0
 
+    def begin_session(self, attacker_ip: str):
+        self.sessions.pop(attacker_ip, None)
+        return self._session(attacker_ip)
+
     def _session(self, attacker_ip: str) -> HoneypotSession:
         s = self.sessions.get(attacker_ip)
         if s is None:
             self.total_sessions += 1
             s = HoneypotSession(
-                session_id=f"hp-{self.total_sessions:04d}",
+                session_id=f"hp-{secrets.token_hex(12)}",
                 attacker_ip=attacker_ip,
             )
             self.sessions[attacker_ip] = s
@@ -340,10 +336,11 @@ class DeceptionEngine:
         s = self._session(attacker_ip)
 
         if tier == "banner":
-            v, src = _rand_int(16)
+            src = "simulated profile"
+            profile = s.server_profile()
             payload = {
-                "banner": f"Ubuntu 22.04.3 LTS  (build {v % 9000 + 1000})",
-                "hostname": f"prod-app-{v % 90 + 10}",
+                "banner": profile["os"],
+                "hostname": profile["hostname"],
                 "motd": "Authorized access only. All activity is logged.",
             }
             size = 120
@@ -388,17 +385,19 @@ class DeceptionEngine:
         return {
             "tier": tier,
             "payload": payload,
+            "bytes_served": size,
             "session": s.to_dict(),
-            "deception_note": "All data is synthetic & quantum-randomised. "
+            "deception_note": "All data is synthetic. "
                               "Attacker is being profiled, not served real assets.",
         }
 
-    def intel_report(self, attacker_ip: str) -> dict:
+    def intel_report(self, attacker_ip: str, *, count: bool = True) -> dict:
         """Produce a structured threat-intelligence record for a session."""
         s = self.sessions.get(attacker_ip)
         if s is None:
             return {"error": "no session for that IP"}
-        self.total_intel_records += 1
+        if count:
+            self.total_intel_records += 1
 
         # MITRE TTP guesses based on tiers touched
         ttp = []

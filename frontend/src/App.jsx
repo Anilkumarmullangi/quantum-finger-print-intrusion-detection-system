@@ -1,3 +1,4 @@
+import CaptureObservation from "./components/CaptureObservation"
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useLiveStream } from './hooks/useLiveStream'
@@ -9,6 +10,7 @@ import IncidentList from './components/IncidentList'
 import BlockList from './components/BlockList'
 import AttackersPanel from './components/AttackersPanel'
 import EventLog from './components/EventLog'
+import HoneypotIntelligence from "./components/HoneypotIntelligence"
 import HoneypotPanel from './components/HoneypotPanel'
 import QuantumExperiment from './components/QuantumExperiment'
 import HQNNPanel from './components/HQNNPanel'
@@ -22,7 +24,7 @@ import { AuditTrail } from './components/IncidentActions'
 import CapturePanel from './components/CapturePanel'
 import './workspace.css'
 
-const pages = ['Overview','Live Monitoring','Fingerprint Analysis','Threat Detection','Incident Management','Quantum Security','Dataset & Experiments','System Settings']
+const pages = ['Overview','Live Monitoring','Fingerprint Analysis','Threat Detection','Incident Management','Quantum Security','Dataset & Experiments','System Settings','Honeypot Intelligence']
 const sources = {simulated:'Simulated traffic', dataset:'Simulated photon replay', cicids:'CICIDS-format replay', bb84:'BB84 simulation', pcap:'Network capture', pcap_file:'Capture file replay', anu_qrng:'ANU randomness source'}
 function Panel({title,children}) {
   return <section className="surface"><h2>{title}</h2>{children}</section>
@@ -50,15 +52,16 @@ export default function App() {
     {!ready && <p role="status">{channels.length?'Showing the last received samples.':'Waiting for the first channel snapshot from the backend.'}</p>}
     {error && <p role="alert">{error}</p>}
     {page===pages[0] && <><p className="source-caption">{modeNames.join(' · ') || 'Monitoring source pending'}</p><div className="metrics-row">{[['Monitored channels',channels.length],['Active incidents',globalState.active_incidents],['Total incidents',globalState.total_incidents],['Application blocks',globalState.blocked_ips]].map(([k,v])=><div key={k}><small>{k}</small><b>{ready?v:'—'}</b></div>)}</div>
-    <Panel title="Channel activity"><p>Recent source samples · each trace uses its own scale</p>{channels.map(c=><button className="trace" key={c.channel_id} onClick={()=>select(c.channel_id)}><strong>{c.label}</strong><Signal values={c.history || []}/><span>{c.status}</span></button>)}</Panel>
+    <Panel title="Channel activity"><p>Recent source samples · each trace uses its own scale</p>{channels.map(c=><button className="trace" key={c.channel_id} onClick={()=>select(c.channel_id)}><strong>{c.label}</strong><Signal values={c.history || []}/><span>{c.status}</span><CaptureObservation channel={c}/></button>)}</Panel>
     <div className="overview-pair"><Panel title="Recent incidents">{incidents.length?<IncidentList incidents={incidents.slice(0,3)}/>:<p>{ready?'No incidents recorded this session.':'Awaiting incident data.'}</p>}<button onClick={()=>go(pages[4])}>Open incident history →</button></Panel><Panel title="System health"><div className="qdline">Telemetry service <strong>{ready?'Receiving samples':'Waiting'}</strong></div><div className="qdline">Channels under alert <strong>{ready?channels.filter(c=>c.status==='ATTACK').length:'—'}</strong></div><button onClick={()=>go(pages[1])}>Inspect live channels →</button></Panel></div></>}
     {page===pages[1] && <><CapturePanel channels={channels}/>{sourcePanel}{cards}<Panel title="Operations log"><EventLog entries={log}/><button onClick={()=>api.downloadLog(null)}>Download log</button></Panel></>}
-    {page===pages[2] && <Panel title="Latest fingerprint features">{channels.map(c=><details key={c.channel_id} open><summary>{c.label} · {c.status}</summary><p>{Object.keys(c.features || {}).length ? <>Anomaly score {c.score.toFixed(3)} · Warning {c.thresholds?.warning} · Alert {c.thresholds?.alert}<br/>{c.reasons?.join(" · ") || "No individual feature exceeds one baseline standard deviation."}</> : "Awaiting a complete scored window."}</p>{Object.entries(c.features || {}).map(([key,v])=><div key={key} className="qdline">{key}<code>{Number(v).toFixed(3)}</code></div>)}</details>)}</Panel>}
+    {page===pages[2] && <Panel title="Latest fingerprint features">{channels.map(c=><details key={c.channel_id} open><summary>{c.label} · {c.status}</summary><CaptureObservation channel={c}/><p>{Object.keys(c.features || {}).length ? <>Anomaly score {c.score.toFixed(3)} · Warning {c.thresholds?.warning} · Alert {c.thresholds?.alert}<br/>{c.reasons?.join(" · ") || "No individual feature exceeds one baseline standard deviation."}</> : "Awaiting a complete scored window."}</p>{Object.entries(c.features || {}).map(([key,v])=><div key={key} className="qdline">{key}<code>{Number(v).toFixed(3)}</code></div>)}</details>)}</Panel>}
     {page===pages[3] && <><IntelligencePanel channels={channels}/><AttackersPanel/><BlockList/></>}
     {page===pages[4] && <><IncidentList incidents={incidents}/><AuditTrail/><HoneypotPanel/></>}
     {page===pages[5] && <><p>BB84 and the four-qubit circuit run as software simulations. The custom cipher is experimental.</p><QuantumExperiment/><HQNNPanel/></>}
     {page===pages[6] && <><DatasetExperiment/><SavedExperiments/><p>The bundled network flows and photon counts are generated samples. Select a replay source to inspect its channel measurements.</p>{sourcePanel}{cards}</>}
     {page===pages[7] && <Panel title="Workspace controls"><ThemeToggle theme={theme} onToggle={toggle}/><button disabled={!ready} onClick={async()=>{if(window.confirm('Clear incidents, application blocks and reset all channels?'))try{await api.resetAll()}catch(e){setError(e.message)}}}>Reset session</button></Panel>}
+    {page===pages[8] && <HoneypotIntelligence/>}
     {selected && <ChannelDetail channel={channels.find(c=>c.channel_id===selected)} incidents={incidents} onClose={()=>select(null)}/>}
   </main></div>
 }
@@ -143,9 +146,9 @@ function GlobalModeControl({ channels }) {
   const SOURCES = [
     ['simulated', 'Simulated',         'Synthetic Gaussian baseline + 4 attack classes'],
     ['dataset',   'Quantum dataset',   'Physics-grounded photon-detector replay'],
-    ['cicids',    'CICIDS-2017',       'Network IDS benchmark, 5 attack classes'],
+    ['cicids',    'CICIDS-format replay', 'Labelled flows; bundled sample is reconstructed'],
     ['anu_qrng',  'ANU QRNG · live',   'Real quantum random numbers from ANU API'],
-    ['bb84',      'BB84 · Quantum KD', 'BB84 protocol with QBER eavesdropper detection'],
+    ['bb84',      'BB84 simulation',   'Software pulse exchange and QBER monitoring'],
   ]
 
   return (

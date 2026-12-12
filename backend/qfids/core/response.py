@@ -148,11 +148,26 @@ class ResponseEngine:
             # Side effects per step
             if step_name == "terminate":
                 channel.terminate()
-                self.blocklist.add(
-                    incident.attacker_ip,
-                    reason=f"QF-IDS auto-block · {incident.incident_id}",
-                    incident_id=incident.incident_id,
-                )
+                from .attackers import get_registry
+                from .blocklist import controlled_address
+                from .quantum_honeypot import get_deception_engine
+
+                ip = incident.attacker_ip
+                defer_block = False
+                if incident.source_mode == "simulated" and controlled_address(ip):
+                    actor = get_registry().get(ip)
+                    session = get_deception_engine().sessions.get(ip)
+                    defer_block = (
+                        actor is not None and actor.status == "DIVERTED"
+                        and session is not None
+                        and actor.honeypot_session == session.session_id
+                    )
+                if not defer_block:
+                    self.blocklist.add(
+                        ip,
+                        reason=f"QF-IDS auto-block · {incident.incident_id}",
+                        incident_id=incident.incident_id,
+                    )
             elif step_name == "reauthenticate":
                 channel.begin_reauth()
             elif step_name == "reroute":

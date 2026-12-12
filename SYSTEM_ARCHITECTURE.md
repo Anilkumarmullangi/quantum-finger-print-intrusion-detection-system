@@ -87,3 +87,21 @@ The response engine schedules channel termination, reauthentication, honeypot ac
 - `@app.websocket("/ws")`
 - `@app.post("/api/datasets/evaluate")`
 - `@app.post("/api/quantum/experiment")`
+
+## Streaming and experiment data flow
+
+~~~mermaid
+flowchart LR
+  Channel[Channel sample] --> Window[Rolling window]
+  Window --> Features[Statistical fingerprint]
+  Features --> Forest[Channel detector]
+  Forest --> Manager[Channel manager]
+  Manager --> WS[WebSocket]
+  WS --> UI[React dashboard]
+  Manager --> DB[(SQLite events and incidents)]
+  CSV[Labelled CSV] --> Split[Deduplicate and split]
+  Split --> Evaluation[Offline flow evaluation]
+  Evaluation --> DB
+~~~
+
+FastAPI starts the channel tick task during lifespan startup. Shutdown cancels and awaits that task before closing capture sources. A subscriber that exceeds its queue capacity gets a reconnect signal; a new connection receives initial state. The offline evaluator stores its report independently of channel monitoring.

@@ -117,6 +117,22 @@ def history(kind,limit=1000):
         return [json.loads(r[0]) for r in db.execute("SELECT body FROM records WHERE kind=? ORDER BY id DESC LIMIT ?",(kind,limit))]
 
 
+def honeypot_activity(limit=100):
+    """Read bounded recent activity and all recorded counters in one snapshot."""
+    where = """kind = 'audit'
+        AND json_extract(body, '$.action') = 'honeypot-explore'
+        AND json_type(body, '$.activity') = 'object'"""
+    with database() as db:
+        db.execute("BEGIN")
+        count, total_bytes = db.execute(
+            f"SELECT count(*), coalesce(sum(json_extract(body, '$.activity.bytes_served')), 0) FROM records WHERE {where}"
+        ).fetchone()
+        rows = [json.loads(row[0]) for row in db.execute(
+            f"SELECT body FROM records WHERE {where} ORDER BY id DESC LIMIT ?", (limit,)
+        )]
+    return count, total_bytes, rows
+
+
 def clear_runtime_history():
     with database() as db:
         db.execute("DELETE FROM records WHERE kind IN ('incident','event')")

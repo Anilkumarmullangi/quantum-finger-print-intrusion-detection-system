@@ -201,6 +201,13 @@ class PcapNoiseSource:
             self._last_ts = now
 
     # ── Sampling interface (matches NoiseGenerator) ───────────────────────
+    def observation_since(self, count):
+        """Take count, callback timestamp and timing window from one packet boundary."""
+        with self._lock:
+            if self._packet_count == count:
+                return None
+            return self._packet_count, self._last_ts, self._timing_sample()
+
     def sample(
         self,
         attack_type: Optional[str] = None,
@@ -220,8 +227,11 @@ class PcapNoiseSource:
         whatever is actually happening on the wire.
         """
         with self._lock:
-            n = len(self._iats)
-            iats = list(self._iats)
+            return self._timing_sample()
+
+    def _timing_sample(self):
+        iats = self._iats
+        n = len(iats)
 
         if n < 4:
             # Cold start — return tiny noise so detector can warm up

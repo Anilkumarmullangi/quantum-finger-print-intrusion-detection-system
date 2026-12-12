@@ -7,6 +7,32 @@ from qfids.core.bb84 import BB84Channel
 from qfids.core.flow_evaluation import SAMPLE, evaluate
 
 
+class MonitoringLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def test_slow_socket_receives_reconnect_signal(self):
+        from qfids.core import Blocklist, ChannelManager
+        manager = ChannelManager(Blocklist())
+        slow = manager.subscribe()
+        for i in range(slow.maxsize):
+            slow.put_nowait(i)
+        fast = manager.subscribe()
+        await manager.broadcast({"type":"tick"})
+        self.assertIsNone(slow.get_nowait())
+        self.assertNotIn(slow, manager.subscribers)
+        self.assertEqual(fast.get_nowait(), {"type":"tick"})
+
+    async def test_stop_and_restart_monitoring_loop(self):
+        from unittest.mock import AsyncMock, patch
+        from qfids.core import Blocklist, ChannelManager
+        manager = ChannelManager(Blocklist())
+        with patch.object(manager, "_tick", new_callable=AsyncMock):
+            for _ in range(2):
+                manager.start()
+                running = manager._loop_task
+                await manager.stop()
+                self.assertTrue(running.cancelled())
+                self.assertIsNone(manager._loop_task)
+
+
 class ComponentTests(unittest.TestCase):
     def test_window_features(self):
         np.testing.assert_allclose(extract_features(np.ones(30)), [1,0,0,0,0,0,0])
@@ -48,5 +74,7 @@ class ComponentTests(unittest.TestCase):
         self.assertEqual(report,evaluate(raw,"fixture.csv",42))
         self.assertEqual(report["testing"],sum(report[k] for k in ("tp","tn","fp","fn")))
         self.assertEqual(report["training"]+report["testing"],sum(report["labels"].values()))
+        self.assertEqual(report["false_positive_rate"],11/180)
+        self.assertEqual(report["false_negative_rate"],0)
         with self.assertRaises(ValueError):
             evaluate(b"unrecognized\n1\n","bad.csv",42)

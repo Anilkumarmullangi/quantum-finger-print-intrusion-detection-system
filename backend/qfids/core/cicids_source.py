@@ -131,7 +131,10 @@ class CICIDSSource:
             # Remove duplicate feature records before splitting.
             unique = {}
             for flow in self._flows:
-                key = json.dumps(flow.get("features", {}), sort_keys=True)
+                key = tuple(sorted(flow["features"].items()))
+                prior = unique.get(key)
+                if prior and (prior["label"], prior["is_attack"]) != (flow["label"], flow["is_attack"]):
+                    raise ValueError("Identical replay features have conflicting labels")
                 unique.setdefault(key, flow)
             rows = list(unique.values())
             benign = [row for row in rows if not row.get("is_attack")]

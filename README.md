@@ -363,3 +363,7 @@ Open a focused issue or pull request against the release branch. Include your Wi
 ## License
 
 The upstream README states that the original project is MIT-licensed. The verified release tree contains no standalone license file. Confirm the applicable license text and copyright notice with upstream before redistribution. [Upstream license statement](https://github.com/dhanikgk/Quantum-Fingerprint-Intrusion-Detection#license)
+
+## Mentor verification
+
+See the [Windows verification report](TESTING_REPORT.md), [five- and ten-minute demo scripts](VIVA_PREPARATION.md) and [live capture prerequisites](INSTALLATION_GUIDE.md).

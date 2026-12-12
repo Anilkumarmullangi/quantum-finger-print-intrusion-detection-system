@@ -77,6 +77,8 @@ class AttackerSystem:
             "last_seen": self.last_seen,
             "last_seen_iso": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(self.last_seen)),
             "total_attempts": len(self.attempts),
+            "latest_attempt": self.attempts[-1].to_dict() if self.attempts else None,
+            "honeypot_session": self.honeypot_session,
             "successful": self.successful,
             "diverted_count": self.diverted_count,
             "blocked_count": self.blocked_count,

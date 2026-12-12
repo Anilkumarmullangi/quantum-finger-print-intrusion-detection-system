@@ -1,0 +1,581 @@
+{
+  "python": "3.12.4",
+  "sklearn": "1.9.1",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "inventory": {
+    "csv": {
+      "path": "backend/data/cicids2017/cicids2017_subset.csv",
+      "sha256": "a3ebeea285e1feb0498ca0b626fe96405d7fe967e36872f1233d55753dddc4e5",
+      "columns": [
+        "Flow Duration",
+        "Total Fwd Packets",
+        "Total Backward Packets",
+        "Flow Bytes/s",
+        "Flow Packets/s",
+        "Flow IAT Mean",
+        "Flow IAT Std",
+        "Fwd Packet Length Mean",
+        "Bwd Packet Length Mean",
+        "Packet Length Std",
+        "Down/Up Ratio",
+        "Source IP",
+        "Destination Port",
+        "Label"
+      ],
+      "rows": 1230,
+      "empty_cells": 0,
+      "duplicate_rows": 0
+    },
+    "flow_replay": {
+      "path": "backend/data/cicids2017_subset.json",
+      "sha256": "1738fcbda4c85633fc63e7744cd68bc0dcabdff7b505149d00153aeaf5e8cb19",
+      "rows": 1800,
+      "fields": [
+        "flow_duration_us",
+        "total_fwd_packets",
+        "total_bwd_packets",
+        "fwd_packet_len_mean",
+        "bwd_packet_len_mean",
+        "flow_bytes_per_s",
+        "flow_packets_per_s",
+        "fwd_iat_mean_us",
+        "bwd_iat_mean_us",
+        "syn_flag_count",
+        "psh_flag_count",
+        "ack_flag_count"
+      ],
+      "labels": {
+        "PortScan": 300,
+        "BENIGN": 600,
+        "DDoS": 300,
+        "SSH-Patator": 300,
+        "DoS Hulk": 300
+      },
+      "missing_or_nonfinite": 0,
+      "duplicate_vectors": 0
+    },
+    "modeled_photons": {
+      "path": "backend/data/quantum_noise_dataset.json",
+      "sha256": "2c50ea139669809158132056cd6b22902aee8ce72f68af8e22f961ac97aed309",
+      "segments": [
+        {
+          "label": "clean",
+          "count": 150,
+          "distinct_values": 142,
+          "missing_or_nonfinite": 0
+        },
+        {
+          "label": "mitm",
+          "count": 150,
+          "distinct_values": 143,
+          "missing_or_nonfinite": 0
+        },
+        {
+          "label": "clean",
+          "count": 150,
+          "distinct_values": 137,
+          "missing_or_nonfinite": 0
+        },
+        {
+          "label": "replace",
+          "count": 150,
+          "distinct_values": 142,
+          "missing_or_nonfinite": 0
+        }
+      ]
+    }
+  },
+  "flow_runs": [
+    {
+      "filename": "cicids2017_subset.csv",
+      "sha256": "a3ebeea285e1feb0498ca0b626fe96405d7fe967e36872f1233d55753dddc4e5",
+      "provenance": "Bundled reconstructed sample",
+      "seed": 42,
+      "sklearn": "1.9.1",
+      "features": [
+        "flow_duration_us",
+        "total_fwd_packets",
+        "total_bwd_packets",
+        "flow_bytes_per_s",
+        "flow_packets_per_s",
+        "fwd_packet_len_mean",
+        "bwd_packet_len_mean"
+      ],
+      "model": {
+        "bootstrap": false,
+        "contamination": 0.04,
+        "max_features": 1.0,
+        "max_samples": "auto",
+        "n_estimators": 120,
+        "n_jobs": null,
+        "random_state": 42,
+        "verbose": 0,
+        "warm_start": false
+      },
+      "offset": -0.5286133742243938,
+      "per_class": {
+        "BENIGN": {
+          "tn": 169,
+          "fp": 11
+        },
+        "DoS Hulk": {
+          "tp": 180
+        },
+        "SSH-Patator": {
+          "tp": 90
+        },
+        "PortScan": {
+          "tp": 150
+        },
+        "DoS Slowloris": {
+          "tp": 120
+        },
+        "FTP-Patator": {
+          "tp": 90
+        }
+      },
+      "decision_quantiles": {
+        "benign": {
+          "min": -0.09214093251815769,
+          "p25": 0.04995138591386916,
+          "median": 0.07765698804466567,
+          "p75": 0.10281040133103196,
+          "max": 0.148487323620004
+        },
+        "attack": {
+          "min": -0.20984973051232403,
+          "p25": -0.18712912253370362,
+          "median": -0.16859524019950028,
+          "p75": -0.14375285752898131,
+          "max": -0.09891638869742159
+        }
+      },
+      "specificity": 0.9388888888888889,
+      "labels": {
+        "BENIGN": 600,
+        "DoS Hulk": 180,
+        "SSH-Patator": 90,
+        "PortScan": 150,
+        "DoS Slowloris": 120,
+        "FTP-Patator": 90
+      },
+      "rejected": {},
+      "training": 420,
+      "testing": 810,
+      "tp": 630,
+      "fp": 11,
+      "fn": 0,
+      "tn": 169,
+      "accuracy": 0.9864197530864197,
+      "false_positive_rate": 0.06111111111111111,
+      "false_negative_rate": 0.0,
+      "precision": 0.982839313572543,
+      "recall": 1.0,
+      "f1": 0.991345397324941,
+      "seconds": 0.1545549000002211
+    },
+    {
+      "filename": "cicids2017_subset.csv",
+      "sha256": "a3ebeea285e1feb0498ca0b626fe96405d7fe967e36872f1233d55753dddc4e5",
+      "provenance": "Bundled reconstructed sample",
+      "seed": 43,
+      "sklearn": "1.9.1",
+      "features": [
+        "flow_duration_us",
+        "total_fwd_packets",
+        "total_bwd_packets",
+        "flow_bytes_per_s",
+        "flow_packets_per_s",
+        "fwd_packet_len_mean",
+        "bwd_packet_len_mean"
+      ],
+      "model": {
+        "bootstrap": false,
+        "contamination": 0.04,
+        "max_features": 1.0,
+        "max_samples": "auto",
+        "n_estimators": 120,
+        "n_jobs": null,
+        "random_state": 43,
+        "verbose": 0,
+        "warm_start": false
+      },
+      "offset": -0.5364563755401641,
+      "per_class": {
+        "DoS Hulk": {
+          "tp": 180
+        },
+        "BENIGN": {
+          "tn": 174,
+          "fp": 6
+        },
+        "SSH-Patator": {
+          "tp": 90
+        },
+        "PortScan": {
+          "tp": 150
+        },
+        "DoS Slowloris": {
+          "tp": 120
+        },
+        "FTP-Patator": {
+          "tp": 90
+        }
+      },
+      "decision_quantiles": {
+        "benign": {
+          "min": -0.05631448515746773,
+          "p25": 0.053163986935966245,
+          "median": 0.08079153837010508,
+          "p75": 0.10310858705879355,
+          "max": 0.15213163810590602
+        },
+        "attack": {
+          "min": -0.20148908963724754,
+          "p25": -0.1706675734112462,
+          "median": -0.1426773334518071,
+          "p75": -0.11048076069037524,
+          "max": -0.04965875742896597
+        }
+      },
+      "specificity": 0.9666666666666667,
+      "labels": {
+        "BENIGN": 600,
+        "DoS Hulk": 180,
+        "SSH-Patator": 90,
+        "PortScan": 150,
+        "DoS Slowloris": 120,
+        "FTP-Patator": 90
+      },
+      "rejected": {},
+      "training": 420,
+      "testing": 810,
+      "tp": 630,
+      "fp": 6,
+      "fn": 0,
+      "tn": 174,
+      "accuracy": 0.9925925925925926,
+      "false_positive_rate": 0.03333333333333333,
+      "false_negative_rate": 0.0,
+      "precision": 0.9905660377358491,
+      "recall": 1.0,
+      "f1": 0.995260663507109,
+      "seconds": 0.11694970000098692
+    },
+    {
+      "filename": "cicids2017_subset.csv",
+      "sha256": "a3ebeea285e1feb0498ca0b626fe96405d7fe967e36872f1233d55753dddc4e5",
+      "provenance": "Bundled reconstructed sample",
+      "seed": 44,
+      "sklearn": "1.9.1",
+      "features": [
+        "flow_duration_us",
+        "total_fwd_packets",
+        "total_bwd_packets",
+        "flow_bytes_per_s",
+        "flow_packets_per_s",
+        "fwd_packet_len_mean",
+        "bwd_packet_len_mean"
+      ],
+      "model": {
+        "bootstrap": false,
+        "contamination": 0.04,
+        "max_features": 1.0,
+        "max_samples": "auto",
+        "n_estimators": 120,
+        "n_jobs": null,
+        "random_state": 44,
+        "verbose": 0,
+        "warm_start": false
+      },
+      "offset": -0.5401127050973352,
+      "per_class": {
+        "DoS Hulk": {
+          "tp": 180
+        },
+        "BENIGN": {
+          "tn": 172,
+          "fp": 8
+        },
+        "SSH-Patator": {
+          "tp": 90
+        },
+        "PortScan": {
+          "tp": 150
+        },
+        "DoS Slowloris": {
+          "tp": 120
+        },
+        "FTP-Patator": {
+          "tp": 90
+        }
+      },
+      "decision_quantiles": {
+        "benign": {
+          "min": -0.023674873384593176,
+          "p25": 0.04707383100004796,
+          "median": 0.07229192738769058,
+          "p75": 0.09544146351424185,
+          "max": 0.14788492952550092
+        },
+        "attack": {
+          "min": -0.16937582170941679,
+          "p25": -0.1417056919368314,
+          "median": -0.12434996505625107,
+          "p75": -0.11268901827109953,
+          "max": -0.04891165292254307
+        }
+      },
+      "specificity": 0.9555555555555556,
+      "labels": {
+        "BENIGN": 600,
+        "DoS Hulk": 180,
+        "SSH-Patator": 90,
+        "PortScan": 150,
+        "DoS Slowloris": 120,
+        "FTP-Patator": 90
+      },
+      "rejected": {},
+      "training": 420,
+      "testing": 810,
+      "tp": 630,
+      "fp": 8,
+      "fn": 0,
+      "tn": 172,
+      "accuracy": 0.9901234567901235,
+      "false_positive_rate": 0.044444444444444446,
+      "false_negative_rate": 0.0,
+      "precision": 0.987460815047022,
+      "recall": 1.0,
+      "f1": 0.9936908517350158,
+      "seconds": 0.13320799999928568
+    },
+    {
+      "filename": "cicids2017_subset.csv",
+      "sha256": "a3ebeea285e1feb0498ca0b626fe96405d7fe967e36872f1233d55753dddc4e5",
+      "provenance": "Bundled reconstructed sample",
+      "seed": 45,
+      "sklearn": "1.9.1",
+      "features": [
+        "flow_duration_us",
+        "total_fwd_packets",
+        "total_bwd_packets",
+        "flow_bytes_per_s",
+        "flow_packets_per_s",
+        "fwd_packet_len_mean",
+        "bwd_packet_len_mean"
+      ],
+      "model": {
+        "bootstrap": false,
+        "contamination": 0.04,
+        "max_features": 1.0,
+        "max_samples": "auto",
+        "n_estimators": 120,
+        "n_jobs": null,
+        "random_state": 45,
+        "verbose": 0,
+        "warm_start": false
+      },
+      "offset": -0.5387962507670611,
+      "per_class": {
+        "BENIGN": {
+          "tn": 173,
+          "fp": 7
+        },
+        "DoS Hulk": {
+          "tp": 180
+        },
+        "SSH-Patator": {
+          "tp": 90
+        },
+        "PortScan": {
+          "tp": 150
+        },
+        "DoS Slowloris": {
+          "tp": 120
+        },
+        "FTP-Patator": {
+          "tp": 90
+        }
+      },
+      "decision_quantiles": {
+        "benign": {
+          "min": -0.035538349217035914,
+          "p25": 0.039773507207625694,
+          "median": 0.07463115144623539,
+          "p75": 0.10952283453783541,
+          "max": 0.15400410131925762
+        },
+        "attack": {
+          "min": -0.18831619811962452,
+          "p25": -0.1640504707123998,
+          "median": -0.13286546701038315,
+          "p75": -0.11196409752104378,
+          "max": -0.06423376280293425
+        }
+      },
+      "specificity": 0.9611111111111111,
+      "labels": {
+        "BENIGN": 600,
+        "DoS Hulk": 180,
+        "SSH-Patator": 90,
+        "PortScan": 150,
+        "DoS Slowloris": 120,
+        "FTP-Patator": 90
+      },
+      "rejected": {},
+      "training": 420,
+      "testing": 810,
+      "tp": 630,
+      "fp": 7,
+      "fn": 0,
+      "tn": 173,
+      "accuracy": 0.991358024691358,
+      "false_positive_rate": 0.03888888888888889,
+      "false_negative_rate": 0.0,
+      "precision": 0.989010989010989,
+      "recall": 1.0,
+      "f1": 0.994475138121547,
+      "seconds": 0.10194959999898856
+    },
+    {
+      "filename": "cicids2017_subset.csv",
+      "sha256": "a3ebeea285e1feb0498ca0b626fe96405d7fe967e36872f1233d55753dddc4e5",
+      "provenance": "Bundled reconstructed sample",
+      "seed": 46,
+      "sklearn": "1.9.1",
+      "features": [
+        "flow_duration_us",
+        "total_fwd_packets",
+        "total_bwd_packets",
+        "flow_bytes_per_s",
+        "flow_packets_per_s",
+        "fwd_packet_len_mean",
+        "bwd_packet_len_mean"
+      ],
+      "model": {
+        "bootstrap": false,
+        "contamination": 0.04,
+        "max_features": 1.0,
+        "max_samples": "auto",
+        "n_estimators": 120,
+        "n_jobs": null,
+        "random_state": 46,
+        "verbose": 0,
+        "warm_start": false
+      },
+      "offset": -0.5411998049172482,
+      "per_class": {
+        "BENIGN": {
+          "tn": 174,
+          "fp": 6
+        },
+        "DoS Hulk": {
+          "tp": 180
+        },
+        "SSH-Patator": {
+          "tp": 90
+        },
+        "PortScan": {
+          "tp": 150
+        },
+        "DoS Slowloris": {
+          "tp": 120
+        },
+        "FTP-Patator": {
+          "tp": 90
+        }
+      },
+      "decision_quantiles": {
+        "benign": {
+          "min": -0.05650266728840603,
+          "p25": 0.053506942777495264,
+          "median": 0.08392023203025625,
+          "p75": 0.11120159249972933,
+          "max": 0.1601390506176349
+        },
+        "attack": {
+          "min": -0.18428730903000157,
+          "p25": -0.154110976364967,
+          "median": -0.12990517778186966,
+          "p75": -0.10846925839859378,
+          "max": -0.06607853250233175
+        }
+      },
+      "specificity": 0.9666666666666667,
+      "labels": {
+        "BENIGN": 600,
+        "DoS Hulk": 180,
+        "SSH-Patator": 90,
+        "PortScan": 150,
+        "DoS Slowloris": 120,
+        "FTP-Patator": 90
+      },
+      "rejected": {},
+      "training": 420,
+      "testing": 810,
+      "tp": 630,
+      "fp": 6,
+      "fn": 0,
+      "tn": 174,
+      "accuracy": 0.9925925925925926,
+      "false_positive_rate": 0.03333333333333333,
+      "false_negative_rate": 0.0,
+      "precision": 0.9905660377358491,
+      "recall": 1.0,
+      "f1": 0.995260663507109,
+      "seconds": 0.12359279999873252
+    }
+  ],
+  "photon_replay": {
+    "seed": 42,
+    "training_windows": 5,
+    "training_remainder": 0,
+    "warning": 0.45,
+    "attack": 0.65,
+    "window": 30,
+    "segments": [
+      {
+        "label": "mitm",
+        "is_attack": true,
+        "statuses": {
+          "SAFE": 5
+        },
+        "trailing_samples": 0,
+        "score_min_median_max": [
+          0.03453738900172576,
+          0.2856001789834324,
+          0.37794772037864177
+        ]
+      },
+      {
+        "label": "clean",
+        "is_attack": false,
+        "statuses": {
+          "SAFE": 5
+        },
+        "trailing_samples": 0,
+        "score_min_median_max": [
+          0.0,
+          0.19772527591446132,
+          0.4161896855764614
+        ]
+      },
+      {
+        "label": "replace",
+        "is_attack": true,
+        "statuses": {
+          "SAFE": 5
+        },
+        "trailing_samples": 0,
+        "score_min_median_max": [
+          0.015254735329049196,
+          0.03842272151774162,
+          0.22798650849363644
+        ]
+      }
+    ]
+  },
+  "seconds": 0.8699187000001984
+}

@@ -25,11 +25,22 @@ FEATURE_NAMES = (
 
 def extract_features(window: np.ndarray) -> np.ndarray:
     """7-dim statistical fingerprint of a sliding window."""
-    if window.size < 3:
-        return np.zeros(7, dtype=float)
     arr = window.astype(float)
     if not np.isfinite(arr).all():
         raise ValueError("Window contains non-finite samples")
+    if arr.size < 3:
+        return np.zeros(7, dtype=float)
+    # Higher moments can overflow before the variance does. Compute large
+    # windows in normalized units, restoring dimensions only where needed.
+    magnitude = float(np.max(np.abs(arr)))
+    if magnitude > 1e60:
+        scaled = extract_features(arr / magnitude)
+        with np.errstate(over="ignore"):
+            scaled[[0, 1, 2, 5, 6]] *= magnitude
+            scaled[1] *= magnitude
+        if not np.isfinite(scaled).all():
+            raise ValueError("Window statistics exceed floating-point range")
+        return scaled
     mean = float(np.mean(arr))
     var = float(np.var(arr))
     std = float(np.std(arr))

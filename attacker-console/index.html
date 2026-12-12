@@ -165,6 +165,10 @@ function App() {
   const [firing, setFiring] = useState(false);
   const [exploring, setExploring] = useState(false);
   const [typedCmd, setTypedCmd] = useState('');
+  const [serverProfile, setServerProfile] = useState(null);
+  const commandHistory = useRef([]);
+  const historyPosition = useRef(0);
+  const historyDraft = useRef('');
   const [wire, setWire] = useState(null);       // last request/response for the inspector
   const [mitre, setMitre] = useState(null);     // MITRE classification of last attack
   const [stage, setStage] = useState(0);        // 0=idle 1=recon 2=weaponize 3=deliver 4=done
@@ -190,8 +194,10 @@ function App() {
   const refreshStatus = async () => {
     try {
       const r = await fetch(API + '/api/attacker/status?source_ip=' + encodeURIComponent(spoofIp));
+      if (!r.ok) return;
       const d = await r.json();
       setStatus(d.status);
+      setServerProfile(d.server_profile || null);
       setStats({ successful:d.successful, diverted_count:d.diverted_count, blocked_count:d.blocked_count });
     } catch {}
   };
@@ -201,6 +207,10 @@ function App() {
       try {
         const r = await fetch(API + '/api/attacker/whoami');
         const d = await r.json();
+        if (!r.ok) {
+          addLog('term-warn', r.status === 401 ? 'Sign in to the operator dashboard on this host and reload the console.' : 'Could not identify this session.');
+          return;
+        }
         setMe(d);
         addLog('term-info', `# system identified: ${d.ip}  fingerprint ${d.fingerprint}`);
         addLog('term-info', `# target acquired: QF-IDS quantum-defended network`);
@@ -297,7 +307,7 @@ function App() {
             ['term-warn', `  shell opened on host: ${resJson.banner ? resJson.banner.hostname : 'unknown'}`],
             ['term-info', `  // run recon commands below to explore the breached system`],
           ], 200);
-          setStatus('DIVERTED');
+          setStatus(resJson.blocked_now ? 'BLOCKED' : 'DIVERTED');
         } else {
           await typeLines([
             ['term-ok', `> ${def.label} delivered to ${resJson.channel_id}`],
@@ -335,19 +345,19 @@ function App() {
     const raw = typedCmd.trim();
     if (!raw) return;
     setTypedCmd('');
+    commandHistory.current = [...commandHistory.current, raw].slice(-50);
+    historyPosition.current = commandHistory.current.length;
+    historyDraft.current = '';
     addLog('term-prompt', `root@prod-app:~# ${raw}`);
     const key = raw.toLowerCase().split(/\s+/)[0];
-    const mapped = ALIASES[key] || ALIASES[raw.toLowerCase()];
-    if (mapped === 'exfil') {
-      explore('creds', true);
-      return;
-    }
+    const mapped = Object.hasOwn(ALIASES, raw.toLowerCase()) ? ALIASES[raw.toLowerCase()] : Object.hasOwn(ALIASES, key) ? ALIASES[key] : null;
     if (!mapped) {
       // behave like a real shell for unknown commands
       addLog('term-warn', `bash: ${key}: command not found`);
       return;
     }
-    explore(mapped, true);
+    const accepted = /^(whoami|services|ls|files|db|database|creds|credentials|exfil)$/;
+    explore(accepted.test(raw.toLowerCase()) ? raw.toLowerCase() : mapped, true);
   };
 
   const explore = async (cmd, alreadyEchoed = false) => {
@@ -369,10 +379,13 @@ function App() {
           addLog('term-block', `! your session was a HONEYPOT. Every move was logged.`);
           if (d.intel) {
             addLog('term-block', `! profiled as: ${d.intel.attacker_classification}`);
-            addLog('term-block', `! your IP is now hard-blocked at the perimeter.`);
+            addLog('term-block', `! this simulated source is on the QF-IDS application blocklist.`);
           }
           setStatus('BLOCKED');
         }
+      } else {
+        const detail = await r.json().catch(() => ({}));
+        addLog('term-warn', r.status === 401 ? 'Operator session expired. Sign in and reload.' : 'Exploration rejected: ' + (typeof detail.detail === 'string' ? detail.detail : r.status));
       }
     } catch (e) { addLog('term-warn', `! error — ${e.message}`); }
     setExploring(false);
@@ -402,14 +415,13 @@ function App() {
               <div className="lockout-title">SYSTEM BLOCKED</div>
               <div className="lockout-text">
                 The QF-IDS defender detected your intrusion, diverted you into a quantum honeypot,
-                profiled your behaviour, and has now hard-blocked your system at the perimeter.
+                blocked this simulated source within QF-IDS.
                 <br /><br />
                 Every attack you launch is rejected before it reaches any channel.
                 Your IP <b className="mono">{spoofIp}</b> is on the application blocklist.
                 <br /><br />
                 <span style={{color:'var(--text3)'}}>
-                  To run the demo again, change the "Source IP" by reloading and using a different address,
-                  or reset the defender dashboard.
+                  To resume, use Unblock test source in the operator dashboard. This console polls for recovery.
                 </span>
               </div>
               <div className="stat-row" style={{maxWidth:420,margin:'26px auto 0'}}>
@@ -436,7 +448,7 @@ function App() {
       <div className="wrap">
         <div className="page-title">Attacker Console</div>
         <div className="page-sub">
-          A separate system. Attacks launched here travel across the network to the QF-IDS defender and appear live on its dashboard.
+          Local simulation: commands request synthetic data from QF-IDS. No operating-system shell or firewall changes are involved.
         </div>
 
         {inHoneypot ? (
@@ -480,7 +492,8 @@ function App() {
           <div>
             {inHoneypot ? (
               <div className="panel">
-                <div className="panel-title">⬡ root@prod-app — interactive shell</div>
+                <div className="panel-title">⬡ root@{serverProfile?.hostname || "prod-app"} — interactive shell</div>
+                <p className="mono">{serverProfile?.os || "Synthetic Linux environment"} · Use ↑ and ↓ for command history.</p>
                 <div className="hint" style={{marginTop:0,marginBottom:12}}>
                   Shell access established. Type commands and press Enter, or use the
                   quick buttons. Try: <span className="mono">whoami, services, ls, db, creds</span>
@@ -494,7 +507,15 @@ function App() {
                     autoFocus
                     placeholder="type a command…"
                     onChange={e => setTypedCmd(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') runTyped() }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') runTyped();
+                      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+                      e.preventDefault();
+                      const size = commandHistory.current.length;
+                      if (historyPosition.current === size && e.key === 'ArrowUp') historyDraft.current = typedCmd;
+                      historyPosition.current = Math.max(0, Math.min(size, historyPosition.current + (e.key === 'ArrowUp' ? -1 : 1)));
+                      setTypedCmd(historyPosition.current === size ? historyDraft.current : commandHistory.current[historyPosition.current]);
+                    }}
                   />
                 </div>
                 <div className="cmd-btns" style={{marginTop:12}}>

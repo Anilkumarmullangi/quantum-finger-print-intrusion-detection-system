@@ -1,3 +1,4 @@
+import CaptureObservation from "./CaptureObservation"
 import React, { useMemo } from 'react'
 
 /**
@@ -62,7 +63,7 @@ export default function ChannelDetail({ channel, incidents, onClose }) {
           <div className="cd-grid">
             {/* Anomaly score */}
             <div className="cd-card">
-              <div className="cd-card-title">Anomaly score</div>
+              <div className="cd-card-title">Anomaly score</div><CaptureObservation channel={channel}/>
               <div className={`cd-bignum ${score >= effThr ? 'danger' : ''}`}>
                 {score.toFixed(3)}
               </div>
